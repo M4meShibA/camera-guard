@@ -1,0 +1,18 @@
+{
+  "camera": {
+    "source": "rtsp://user:password@192.168.0.10:554/stream2",
+    "reconnect_interval_ms": 3000
+  },
+  "zone": {
+    "points": [[0.2, 0.3], [0.8, 0.3], [0.8, 0.9], [0.2, 0.9]],
+    "dwell_seconds": 2.0
+  },
+  "notify": {
+    "discord_webhook_url": "",
+    "cooldown_seconds": 60
+  },
+  "log": {
+    "level": "info",
+    "file": "logs/camera_guard.log"
+  }
+}

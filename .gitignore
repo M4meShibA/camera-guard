@@ -1,0 +1,6 @@
+build*/
+logs/
+vcpkg_installed/
+.vs/
+# 実際の設定ファイル(Webhook URLなどの秘密情報が入る)は公開しない
+config/config.json

@@ -1,0 +1,96 @@
+#include "common/config.hpp"
+
+#include <fstream>
+#include <set>
+#include <stdexcept>
+
+#include <nlohmann/json.hpp>
+
+namespace cg {
+namespace {
+
+using json = nlohmann::json;
+
+// キーがあればその値、なければ既定値を返す
+template <typename T>
+T get_or(const json& j, const char* key, const T& fallback) {
+    return j.contains(key) ? j.at(key).get<T>() : fallback;
+}
+
+void validate(const Config& c) {
+    if (c.camera.source.empty()) {
+        throw std::runtime_error("camera.source が空です");
+    }
+    if (c.camera.reconnect_interval_ms <= 0) {
+        throw std::runtime_error("camera.reconnect_interval_ms は1以上にしてください");
+    }
+    if (c.zone.points.size() < 3) {
+        throw std::runtime_error("zone.points は3点以上必要です");
+    }
+    for (const auto& p : c.zone.points) {
+        if (p.x < 0.0 || p.x > 1.0 || p.y < 0.0 || p.y > 1.0) {
+            throw std::runtime_error("zone.points の値は0.0〜1.0にしてください");
+        }
+    }
+    if (c.zone.dwell_seconds < 0.0) {
+        throw std::runtime_error("zone.dwell_seconds は0以上にしてください");
+    }
+    if (c.notify.cooldown_seconds < 0) {
+        throw std::runtime_error("notify.cooldown_seconds は0以上にしてください");
+    }
+    static const std::set<std::string> levels = {"trace", "debug", "info", "warn", "error"};
+    if (levels.count(c.log.level) == 0) {
+        throw std::runtime_error("log.level は trace/debug/info/warn/error のどれかにしてください");
+    }
+}
+
+}  // namespace
+
+Config load_config(const std::string& path) {
+    std::ifstream ifs(path);
+    if (!ifs) {
+        throw std::runtime_error("設定ファイルを開けません: " + path);
+    }
+
+    json j;
+    try {
+        ifs >> j;
+    } catch (const json::exception& e) {
+        throw std::runtime_error(std::string("設定ファイルのJSONが正しくありません: ") + e.what());
+    }
+
+    Config c;
+    try {
+        const json& cam = j.at("camera");
+        c.camera.source = cam.at("source").get<std::string>();
+        c.camera.reconnect_interval_ms = get_or<int>(cam, "reconnect_interval_ms", 3000);
+
+        const json& zone = j.at("zone");
+        for (const auto& p : zone.at("points")) {
+            if (!p.is_array() || p.size() != 2) {
+                throw std::runtime_error("zone.points は [x, y] の組の配列にしてください");
+            }
+            c.zone.points.push_back({p[0].get<double>(), p[1].get<double>()});
+        }
+        c.zone.dwell_seconds = get_or<double>(zone, "dwell_seconds", 2.0);
+
+        if (j.contains("notify")) {
+            const json& n = j.at("notify");
+            c.notify.discord_webhook_url = get_or<std::string>(n, "discord_webhook_url", "");
+            c.notify.cooldown_seconds = get_or<int>(n, "cooldown_seconds", 60);
+        }
+        if (j.contains("log")) {
+            const json& l = j.at("log");
+            c.log.level = get_or<std::string>(l, "level", "info");
+            c.log.file = get_or<std::string>(l, "file", "logs/camera_guard.log");
+        }
+    } catch (const json::exception& e) {
+        // 必須キーがない、型が違う、など
+        throw std::runtime_error(std::string("設定ファイルの内容が正しくありません: ") + e.what());
+    }
+
+    validate(c);
+    return c;
+}
+
+}  // namespace cg
