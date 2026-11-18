@@ -3,6 +3,12 @@
     "source": "0",
     "reconnect_interval_ms": 3000
   },
+  "detector": {
+    "model_path": "models/yolo11n.onnx",
+    "confidence_threshold": 0.5,
+    "nms_threshold": 0.45,
+    "input_size": 640
+  },
   "zone": {
     "points": [[0.2, 0.3], [0.8, 0.3], [0.8, 0.9], [0.2, 0.9]],
     "dwell_seconds": 2.0

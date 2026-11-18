@@ -24,6 +24,18 @@ void validate(const Config& c) {
     if (c.camera.reconnect_interval_ms <= 0) {
         throw std::runtime_error("camera.reconnect_interval_ms は1以上にしてください");
     }
+    if (c.detector.model_path.empty()) {
+        throw std::runtime_error("detector.model_path が空です");
+    }
+    if (c.detector.confidence_threshold < 0.0 || c.detector.confidence_threshold > 1.0) {
+        throw std::runtime_error("detector.confidence_threshold は0.0〜1.0にしてください");
+    }
+    if (c.detector.nms_threshold < 0.0 || c.detector.nms_threshold > 1.0) {
+        throw std::runtime_error("detector.nms_threshold は0.0〜1.0にしてください");
+    }
+    if (c.detector.input_size < 32) {
+        throw std::runtime_error("detector.input_size は32以上にしてください");
+    }
     if (c.zone.points.size() < 3) {
         throw std::runtime_error("zone.points は3点以上必要です");
     }
@@ -64,6 +76,14 @@ Config load_config(const std::string& path) {
         const json& cam = j.at("camera");
         c.camera.source = cam.at("source").get<std::string>();
         c.camera.reconnect_interval_ms = get_or<int>(cam, "reconnect_interval_ms", 3000);
+
+        if (j.contains("detector")) {
+            const json& d = j.at("detector");
+            c.detector.model_path = get_or<std::string>(d, "model_path", "models/yolo11n.onnx");
+            c.detector.confidence_threshold = get_or<double>(d, "confidence_threshold", 0.5);
+            c.detector.nms_threshold = get_or<double>(d, "nms_threshold", 0.45);
+            c.detector.input_size = get_or<int>(d, "input_size", 640);
+        }
 
         const json& zone = j.at("zone");
         for (const auto& p : zone.at("points")) {

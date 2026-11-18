@@ -10,8 +10,15 @@ struct Point {
 };
 
 struct CameraConfig {
-    std::string source;                // RTSPのURL、動画ファイルのパスなど
+    std::string source;                // カメラ番号("0")、動画ファイルのパス、RTSPのURLなど
     int reconnect_interval_ms = 3000;  // 切れたとき、再接続を試す間隔
+};
+
+struct DetectorConfig {
+    std::string model_path = "models/yolo11n.onnx";
+    double confidence_threshold = 0.5;  // これ未満の自信の検出は捨てる
+    double nms_threshold = 0.45;        // 重なった枠を、1つにまとめる強さ
+    int input_size = 640;               // モデルの入力サイズ(書き出し時の imgsz と同じ)
 };
 
 struct ZoneConfig {
@@ -31,6 +38,7 @@ struct LogConfig {
 
 struct Config {
     CameraConfig camera;
+    DetectorConfig detector;
     ZoneConfig zone;
     NotifyConfig notify;
     LogConfig log;

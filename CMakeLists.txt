@@ -15,6 +15,7 @@ add_executable(camera_guard
     src/common/config.cpp
     src/common/logger.cpp
     src/capture/reconnecting_capture.cpp
+    src/detector/yolo_dnn_detector.cpp
 )
 
 target_include_directories(camera_guard PRIVATE src)

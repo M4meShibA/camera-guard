@@ -8,6 +8,8 @@
 - [x] 設定ファイル(config.json)の読み込みと確認
 - [x] ログ出力(画面+ファイル)
 - [x] 映像取得・自動再接続(第2週。カメラ番号・動画ファイル。RTSPは今後)
+- [x] 人の検出(YOLO11n、OpenCVのDNN機能)と、枠の表示(第3週)
+- [ ] 検出と映像表示のスレッド分離(第4週)
 - [ ] RTSP対応(OpenCVのffmpeg対応が必要)
 
 ## ビルド(Windows)
@@ -49,6 +51,21 @@ build\Release\camera_guard.exe
 
 - 映像ウィンドウで `q` か `Esc` を押すと終了します。
 - 初回のビルドは、OpenCVのビルドで長く(数十分)かかります。
+
+## モデルの用意(人の検出)
+
+モデルのファイル(`models/yolo11n.onnx`)は、公開リポジトリには含めていません。次の方法で作ります。
+
+```bat
+pip install ultralytics
+yolo export model=yolo11n.pt format=onnx imgsz=640
+```
+
+できた `yolo11n.onnx` を `models/` に置いてください。
+
+> ライセンスの注意: YOLO11(Ultralytics)は AGPL-3.0 です。個人の学習・ポートフォリオ用途で使っています。
+> 商品として配布する場合は、商用ライセンスの購入か、別のモデルへの差し替えが必要です。
+> 検出部分は `IDetector` という共通の形にしてあり、別のモデルに差し替えられる作りです。
 
 ## フォルダ構成
 
