@@ -1,0 +1,55 @@
+#pragma once
+#include <atomic>
+#include <condition_variable>
+#include <cstdint>
+#include <mutex>
+#include <string>
+#include <thread>
+
+#include <opencv2/core.hpp>
+#include <opencv2/videoio.hpp>
+
+namespace cg {
+
+// 映像を別スレッドで取り込み続け、切れたら自動で再接続するクラス。
+// source: "0"(カメラ番号), 動画ファイルのパス, rtsp://... のURL
+class ReconnectingCapture {
+public:
+    ReconnectingCapture(std::string source, int reconnect_interval_ms);
+    ~ReconnectingCapture();
+
+    // コピー禁止(スレッドを持つクラスなので)
+    ReconnectingCapture(const ReconnectingCapture&) = delete;
+    ReconnectingCapture& operator=(const ReconnectingCapture&) = delete;
+
+    void start();
+    void stop();
+
+    // 最新のフレームを out にコピーする。映像がまだない・切断中なら false。
+    bool get_latest(cv::Mat& out, std::uint64_t& frame_id) const;
+
+    bool connected() const { return connected_.load(); }
+    std::uint64_t reconnect_count() const { return reconnect_count_.load(); }
+
+private:
+    void run();                          // 別スレッドで動く本体
+    bool open(cv::VideoCapture& cap) const;
+    bool wait_or_stop(int ms);           // ms待つ。待っている間に stop されたら true
+
+    std::string source_;
+    int reconnect_interval_ms_;
+
+    std::thread worker_;
+    std::atomic<bool> stop_{false};
+    std::atomic<bool> connected_{false};
+    std::atomic<std::uint64_t> reconnect_count_{0};
+
+    mutable std::mutex frame_mutex_;  // latest_ と frame_id_ を守る
+    cv::Mat latest_;
+    std::uint64_t frame_id_ = 0;
+
+    std::mutex wait_mutex_;
+    std::condition_variable wait_cv_;
+};
+
+}  // namespace cg

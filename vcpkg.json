@@ -1,8 +1,13 @@
 {
   "name": "camera-guard",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "dependencies": [
     "nlohmann-json",
-    "spdlog"
+    "spdlog",
+    {
+      "name": "opencv4",
+      "default-features": false,
+      "features": ["jpeg", "png", "highgui", "win32ui", "dshow", "msmf"]
+    }
   ]
 }
