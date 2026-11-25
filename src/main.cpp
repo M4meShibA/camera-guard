@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
@@ -5,6 +6,7 @@
 #include <iostream>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <opencv2/highgui.hpp>
@@ -24,6 +26,7 @@
 #include "capture/reconnecting_capture.hpp"
 #include "common/config.hpp"
 #include "common/logger.hpp"
+#include "detector/detection_worker.hpp"
 #include "detector/detector.hpp"
 #include "detector/yolo_dnn_detector.hpp"
 
@@ -68,6 +71,10 @@ int main(int argc, char** argv) {
     }
     spdlog::info("検出器を読み込みました: {}", cfg.detector.model_path);
 
+    // 第4週: 検出を別スレッドで行う(表示は、検出を待たない)
+    cg::DetectionWorker worker(std::move(detector));
+    worker.start();
+
     // 第2週: 映像取得(切れたら自動で再接続)
     cg::ReconnectingCapture capture(cfg.camera.source, cfg.camera.reconnect_interval_ms);
     capture.start();
@@ -76,70 +83,70 @@ int main(int argc, char** argv) {
     const std::string window_name = "camera_guard";
     cv::Mat frame;
     std::uint64_t last_id = 0;
-    std::vector<cg::Detection> detections;
-    double infer_ms = 0.0;
     std::size_t last_person_count = 0;
 
-    // FPS(1秒ごとに、直近の1秒間で何フレーム処理したかを計算)
-    auto fps_start = std::chrono::steady_clock::now();
+    // 1秒ごとに計算する数字
+    auto window_start = std::chrono::steady_clock::now();
     int frames_in_window = 0;
-    double fps = 0.0;
+    std::uint64_t processed_at_window_start = 0;
+    double view_fps = 0.0;    // 映像が更新された回数/秒
+    double detect_fps = 0.0;  // 検出が終わった回数/秒
 
     while (true) {
         std::uint64_t id = 0;
         const bool have_frame = capture.get_latest(frame, id);
 
         if (!have_frame) {
-            detections.clear();  // 切断中は、古い検出結果を残さない
+            worker.clear_result();  // 切断中は、古い検出結果を残さない
         } else if (id != last_id) {
-            // 新しいフレームが来たときだけ、検出する
+            // 新しいフレームが来たら、検出スレッドに渡す(検出の完了は待たない)
             last_id = id;
             ++frames_in_window;
-
-            const auto t0 = std::chrono::steady_clock::now();
-            try {
-                detections = detector->detect(frame);
-            } catch (const std::exception& e) {
-                spdlog::warn("検出に失敗しました: {}", e.what());
-                detections.clear();
-            }
-            infer_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
-
-            if (detections.size() != last_person_count) {
-                spdlog::info("検出人数が変わりました: {}人 → {}人", last_person_count, detections.size());
-                last_person_count = detections.size();
-            }
+            worker.submit(frame, id);
         }
 
+        const cg::DetectionWorker::Result result = worker.get_result();
+
         const auto now = std::chrono::steady_clock::now();
-        const double elapsed = std::chrono::duration<double>(now - fps_start).count();
+        const double elapsed = std::chrono::duration<double>(now - window_start).count();
         if (elapsed >= 1.0) {
-            fps = frames_in_window / elapsed;
+            view_fps = frames_in_window / elapsed;
+            detect_fps = static_cast<double>(result.processed_count - processed_at_window_start) / elapsed;
             frames_in_window = 0;
-            fps_start = now;
+            processed_at_window_start = result.processed_count;
+            window_start = now;
+        }
+
+        if (have_frame && result.detections.size() != last_person_count) {
+            spdlog::info("検出人数が変わりました: {}人 → {}人", last_person_count, result.detections.size());
+            last_person_count = result.detections.size();
         }
 
         // 映像がないとき(切断中)は、黒い画面を出す。映像があるときは、コピーに枠を描く
         cv::Mat view = have_frame ? frame.clone() : cv::Mat::zeros(360, 640, CV_8UC3);
 
-        for (const auto& d : detections) {
-            cv::rectangle(view, d.box, cv::Scalar(0, 255, 0), 2);
-            char label[32];
-            std::snprintf(label, sizeof(label), "person %.2f", d.confidence);
-            cv::putText(view, label, cv::Point(d.box.x, std::max(d.box.y - 6, 14)),
-                        cv::FONT_HERSHEY_SIMPLEX, 0.5, cv::Scalar(0, 255, 0), 1);
+        if (have_frame) {
+            // 枠は、直近に検出が終わったフレームのもの。少し遅れて、ついてくる
+            for (const auto& d : result.detections) {
+                cv::rectangle(view, d.box, cv::Scalar(0, 255, 0), 2);
+                char label[32];
+                std::snprintf(label, sizeof(label), "person %.2f", d.confidence);
+                cv::putText(view, label, cv::Point(d.box.x, std::max(d.box.y - 6, 14)),
+                            cv::FONT_HERSHEY_SIMPLEX, 0.5, cv::Scalar(0, 255, 0), 1);
+            }
         }
 
         if (!capture.connected()) {
             cv::putText(view, "NO SIGNAL / RECONNECTING", cv::Point(20, 40),
                         cv::FONT_HERSHEY_SIMPLEX, 0.8, cv::Scalar(0, 0, 255), 2);
         }
-        char status[128];
-        std::snprintf(status, sizeof(status), "FPS: %.1f  infer: %.0f ms  persons: %zu  reconnects: %llu",
-                      fps, infer_ms, detections.size(),
+        char status[160];
+        std::snprintf(status, sizeof(status),
+                      "view: %.0f fps  detect: %.1f /s (%.0f ms)  persons: %zu  reconnects: %llu",
+                      view_fps, detect_fps, result.infer_ms, result.detections.size(),
                       static_cast<unsigned long long>(capture.reconnect_count()));
-        cv::putText(view, status, cv::Point(10, view.rows - 12), cv::FONT_HERSHEY_SIMPLEX, 0.55,
-                    cv::Scalar(0, 255, 0), 2);
+        cv::putText(view, status, cv::Point(10, view.rows - 12), cv::FONT_HERSHEY_SIMPLEX, 0.5,
+                    cv::Scalar(0, 255, 0), 1);
 
         cv::imshow(window_name, view);
 
@@ -148,6 +155,7 @@ int main(int argc, char** argv) {
     }
 
     capture.stop();
+    worker.stop();
     cv::destroyAllWindows();
     spdlog::info("終了します");
     spdlog::shutdown();
