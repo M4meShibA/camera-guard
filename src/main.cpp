@@ -1,5 +1,7 @@
 #include <algorithm>
+#include <atomic>
 #include <chrono>
+#include <csignal>
 #include <cstdint>
 #include <cstdio>
 #include <ctime>
@@ -7,6 +9,7 @@
 #include <iostream>
 #include <memory>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -26,6 +29,7 @@
 
 #include "capture/reconnecting_capture.hpp"
 #include "common/config.hpp"
+#include "common/heartbeat.hpp"
 #include "common/logger.hpp"
 #include "detector/detection_worker.hpp"
 #include "detector/detector.hpp"
@@ -37,10 +41,26 @@
 #include "storage/event_store.hpp"
 #include "zone/zone.hpp"
 
+// Ctrl+C や、終了の要求(SIGTERM)を受けたら、この旗を立てて、ループを抜ける
+namespace {
+std::atomic<bool> g_stop_requested{false};
+void on_stop_signal(int) { g_stop_requested = true; }
+}  // namespace
+
+// 終了コード: 0 = 正常に終了 / 10 = 起動に失敗(設定やモデルの問題。再起動しても直らない)
+// それ以外(クラッシュ、タスクマネージャーでの強制終了=1 など)は、見守りスクリプトが、自動で起動し直す
+constexpr int kExitStartupFailure = 10;
+
 int main(int argc, char** argv) {
 #ifdef _WIN32
     // コンソールの出力をUTF-8にする(日本語のログが文字化けしないように)
     SetConsoleOutputCP(CP_UTF8);
+#endif
+
+    std::signal(SIGINT, on_stop_signal);
+    std::signal(SIGTERM, on_stop_signal);
+#ifdef SIGBREAK
+    std::signal(SIGBREAK, on_stop_signal);  // Windowsで、コンソールを閉じたとき
 #endif
 
     // 使い方: camera_guard.exe [設定ファイルのパス]
@@ -52,7 +72,7 @@ int main(int argc, char** argv) {
         cfg = cg::load_config(config_path);
     } catch (const std::exception& e) {
         std::cerr << "[起動失敗] " << e.what() << std::endl;
-        return 1;
+        return kExitStartupFailure;
     }
 
     cg::init_logger(cfg.log.level, cfg.log.file);
@@ -74,7 +94,7 @@ int main(int argc, char** argv) {
     } catch (const std::exception& e) {
         spdlog::error("検出器を準備できません: {}", e.what());
         spdlog::shutdown();
-        return 1;
+        return kExitStartupFailure;
     }
     spdlog::info("検出器を読み込みました: {}", cfg.detector.model_path);
 
@@ -96,6 +116,12 @@ int main(int argc, char** argv) {
     cg::IntrusionDetector intrusion(cfg.zone.dwell_seconds, cfg.zone.release_seconds);
     auto prev_zone_state = cg::IntrusionDetector::State::Idle;
     const auto program_start = std::chrono::steady_clock::now();
+
+    // 第10週: 「生きています」の合図を、ファイルに書く(固まったときに、見守りスクリプトが気づけるように)
+    cg::Heartbeat heartbeat(cfg.watchdog.heartbeat_path, cfg.watchdog.heartbeat_interval_seconds);
+    if (!cfg.display.show_window) {
+        spdlog::info("映像ウィンドウなしで動きます。終了するには Ctrl+C を押してください");
+    }
 
     // 第7〜8週: 侵入を検知したら、画像を保存して、Discordに通知する(連発は防ぐ)
     cg::Cooldown cooldown(cfg.notify.cooldown_seconds);
@@ -139,7 +165,7 @@ int main(int argc, char** argv) {
     double view_fps = 0.0;    // 映像が更新された回数/秒
     double detect_fps = 0.0;  // 検出が終わった回数/秒
 
-    while (true) {
+    while (!g_stop_requested) {
         std::uint64_t id = 0;
         const bool have_frame = capture.get_latest(frame, id);
 
@@ -167,6 +193,7 @@ int main(int argc, char** argv) {
         const cg::DetectionWorker::Result result = worker.get_result();
 
         const auto now = std::chrono::steady_clock::now();
+        heartbeat.beat_if_due(std::chrono::duration<double>(now - program_start).count());
         const double elapsed = std::chrono::duration<double>(now - window_start).count();
         if (elapsed >= 1.0) {
             view_fps = frames_in_window / elapsed;
@@ -289,11 +316,15 @@ int main(int argc, char** argv) {
             record(event);
         }
 
-        cv::imshow(window_name, view);
-
-        const int key = cv::waitKey(10);
-        if (key == 27 || key == 'q') break;  // Esc か q で終了
+        if (cfg.display.show_window) {
+            cv::imshow(window_name, view);
+            const int key = cv::waitKey(10);
+            if (key == 27 || key == 'q') break;  // Esc か q で終了
+        } else {
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));  // ウィンドウなし: CPUを使いすぎないよう、少し休む
+        }
     }
+    if (g_stop_requested) spdlog::info("終了の要求を受けました");
 
     record_kind("stopped");
     capture.stop();

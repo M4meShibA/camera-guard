@@ -13,7 +13,7 @@
 - [x] 検知エリアの判定と、滞留時間による侵入判定(第5週。人の足元がエリア内に一定時間いたら侵入)
 - [x] 侵入時のスナップショット保存と、Discord通知(連発防止つき)(第7〜8週)
 - [x] イベント履歴(SQLite)と、管理画面(Python / Streamlit)(第9週)
-- [ ] 自動再起動(第10週)
+- [x] 自動再起動・固まったときの検出(第10週。見守りスクリプト、ハートビート)
 - [ ] 簡易トラッキング(必要になったら)
 - [ ] RTSP対応(OpenCVのffmpeg対応が必要)
 
@@ -55,7 +55,7 @@ cmake --build build_cli --config Release
 build_cli\Release\zone_tests.exe
 ```
 
-`ALL TESTS PASSED` と出れば成功です。通知まわり(連発防止・再送)のテストは `notifier_tests.exe`、履歴の保存(SQLite)のテストは `event_store_tests.exe` です。
+`ALL TESTS PASSED` と出れば成功です。通知まわり(連発防止・再送)のテストは `notifier_tests.exe`、履歴の保存(SQLite)のテストは `event_store_tests.exe`、生存の合図のテストは `heartbeat_tests.exe` です。
 
 ## 検知エリアの設定(config.json の zone)
 
@@ -95,6 +95,41 @@ streamlit run dashboard/app.py --server.address localhost
 - **`--server.address localhost` を必ず付けてください。** 付けないと、同じネットワークの他の人からも見られる可能性があります(侵入時の画像には人が映ります)。
 - `camera_guard.exe` は、プロジェクトの一番上のフォルダから実行してください(画像のパスが、そこからの相対のため)。
 - 管理画面のテスト: `python dashboard/test_db.py`
+
+## 常時稼働(自動再起動)
+
+`scripts/run_guard.ps1`(見守りスクリプト)が、`camera_guard.exe` を起動して、見守ります。
+
+```bat
+powershell -ExecutionPolicy Bypass -File scripts\run_guard.ps1
+```
+
+| 状況 | 見守りスクリプトの動き |
+|---|---|
+| `q` / Esc / Ctrl+C で、正常に終了(終了コード0) | 見守りも終わる |
+| 設定ファイルやモデルの問題で、起動に失敗(終了コード10) | 再起動しても直らないので、見守りも終わる |
+| クラッシュ、強制終了(タスクマネージャーでの終了は1)など | 5秒待って、起動し直す。続けて落ちるときは、待ち時間を2倍ずつ増やす(最大120秒) |
+| 落ちずに、固まって動かない | 本体が書く「生きています」の合図(`data/heartbeat.txt`)が60秒止まったら、強制終了して、起動し直す |
+
+見守りの記録は `logs/supervisor.log` に残ります。
+
+### 映像ウィンドウなしで動かす
+`config.json` に、次を書くと、映像ウィンドウを出さずに動きます(CPUの節約)。終了は Ctrl+C です。
+
+```json
+"display": { "show_window": false }
+```
+
+### Windowsの設定(24時間動かすとき)
+- 電源の設定で、スリープを「なし」にする。
+- Windows Updateの、自動再起動の時間を、監視が不要な時間帯にする(アクティブ時間の設定)。
+- 有線LANを使う。ノートPCは、常に電源につなぎ、熱がこもらないようにする。
+
+### ログオン時に、自動で始める(任意)
+```bat
+powershell -ExecutionPolicy Bypass -File scripts\install_task.ps1
+```
+外すときは `scripts\uninstall_task.ps1` を実行します。
 
 ## 映像入力(config.json の camera.source)
 

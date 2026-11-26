@@ -1,0 +1,13 @@
+warning: in the working copy of 'CMakeLists.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'README.md', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'config/config.example.json', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/common/config.cpp', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/common/config.hpp', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/main.cpp', LF will be replaced by CRLF the next time Git touches it
+ CMakeLists.txt             |  8 [32m+++++++[m[31m-[m
+ README.md                  | 39 [32m+++++++++++++++++++++++++++++++++++++[m[31m--[m
+ config/config.example.json | 10 [32m++++++++++[m
+ src/common/config.cpp      | 14 [32m++++++++++++++[m
+ src/common/config.hpp      | 11 [32m+++++++++++[m
+ src/main.cpp               | 45 [32m++++++++++++++++++++++++++++++++++++++[m[31m-------[m
+ 6 files changed, 117 insertions(+), 10 deletions(-)

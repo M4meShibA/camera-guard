@@ -19,6 +19,16 @@
     "cooldown_seconds": 60,
     "snapshot_dir": "snapshots"
   },
+  "storage": {
+    "db_path": "data/camera_guard.db"
+  },
+  "display": {
+    "show_window": true
+  },
+  "watchdog": {
+    "heartbeat_path": "data/heartbeat.txt",
+    "heartbeat_interval_seconds": 5
+  },
   "log": {
     "level": "info",
     "file": "logs/camera_guard.log"

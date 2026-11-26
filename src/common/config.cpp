@@ -56,6 +56,12 @@ void validate(const Config& c) {
     if (c.storage.db_path.empty()) {
         throw std::runtime_error("storage.db_path が空です");
     }
+    if (c.watchdog.heartbeat_path.empty()) {
+        throw std::runtime_error("watchdog.heartbeat_path が空です");
+    }
+    if (c.watchdog.heartbeat_interval_seconds <= 0.0) {
+        throw std::runtime_error("watchdog.heartbeat_interval_seconds は0より大きくしてください");
+    }
     if (c.notify.cooldown_seconds < 0) {
         throw std::runtime_error("notify.cooldown_seconds は0以上にしてください");
     }
@@ -113,6 +119,14 @@ Config load_config(const std::string& path) {
         if (j.contains("storage")) {
             const json& st = j.at("storage");
             c.storage.db_path = get_or<std::string>(st, "db_path", "data/camera_guard.db");
+        }
+        if (j.contains("display")) {
+            c.display.show_window = get_or<bool>(j.at("display"), "show_window", true);
+        }
+        if (j.contains("watchdog")) {
+            const json& w = j.at("watchdog");
+            c.watchdog.heartbeat_path = get_or<std::string>(w, "heartbeat_path", "data/heartbeat.txt");
+            c.watchdog.heartbeat_interval_seconds = get_or<double>(w, "heartbeat_interval_seconds", 5.0);
         }
         if (j.contains("log")) {
             const json& l = j.at("log");

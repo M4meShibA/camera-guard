@@ -37,6 +37,15 @@ struct StorageConfig {
     std::string db_path = "data/camera_guard.db";  // イベント履歴(SQLite)の保存先
 };
 
+struct DisplayConfig {
+    bool show_window = true;  // false にすると、映像ウィンドウを出さずに動く(常時稼働向け。終了は Ctrl+C)
+};
+
+struct WatchdogConfig {
+    std::string heartbeat_path = "data/heartbeat.txt";  // 生存の合図を書くファイル
+    double heartbeat_interval_seconds = 5.0;            // 合図を書く間隔
+};
+
 struct LogConfig {
     std::string level = "info";  // trace/debug/info/warn/error
     std::string file = "logs/camera_guard.log";
@@ -48,6 +57,8 @@ struct Config {
     ZoneConfig zone;
     NotifyConfig notify;
     StorageConfig storage;
+    DisplayConfig display;
+    WatchdogConfig watchdog;
     LogConfig log;
 };
 
