@@ -47,6 +47,15 @@ void validate(const Config& c) {
     if (c.zone.dwell_seconds < 0.0) {
         throw std::runtime_error("zone.dwell_seconds は0以上にしてください");
     }
+    if (c.zone.release_seconds < 0.0) {
+        throw std::runtime_error("zone.release_seconds は0以上にしてください");
+    }
+    if (c.notify.snapshot_dir.empty()) {
+        throw std::runtime_error("notify.snapshot_dir が空です");
+    }
+    if (c.storage.db_path.empty()) {
+        throw std::runtime_error("storage.db_path が空です");
+    }
     if (c.notify.cooldown_seconds < 0) {
         throw std::runtime_error("notify.cooldown_seconds は0以上にしてください");
     }
@@ -93,11 +102,17 @@ Config load_config(const std::string& path) {
             c.zone.points.push_back({p[0].get<double>(), p[1].get<double>()});
         }
         c.zone.dwell_seconds = get_or<double>(zone, "dwell_seconds", 2.0);
+        c.zone.release_seconds = get_or<double>(zone, "release_seconds", 1.5);
 
         if (j.contains("notify")) {
             const json& n = j.at("notify");
             c.notify.discord_webhook_url = get_or<std::string>(n, "discord_webhook_url", "");
             c.notify.cooldown_seconds = get_or<int>(n, "cooldown_seconds", 60);
+            c.notify.snapshot_dir = get_or<std::string>(n, "snapshot_dir", "snapshots");
+        }
+        if (j.contains("storage")) {
+            const json& st = j.at("storage");
+            c.storage.db_path = get_or<std::string>(st, "db_path", "data/camera_guard.db");
         }
         if (j.contains("log")) {
             const json& l = j.at("log");

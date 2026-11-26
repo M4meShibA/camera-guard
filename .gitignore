@@ -7,3 +7,13 @@ config/config.json
 # モデルファイルは公開しない(入手方法はREADMEに書く)
 models/*.onnx
 models/*.pt
+# 侵入時の画像(人が映るので、公開しない)
+snapshots/
+# イベント履歴(SQLite)。侵入の記録が入るので、公開しない
+data/
+*.db
+*.db-wal
+*.db-shm
+# Python
+__pycache__/
+.venv/

@@ -10,6 +10,11 @@
 - [x] 映像取得・自動再接続(第2週。カメラ番号・動画ファイル。RTSPは今後)
 - [x] 人の検出(YOLO11n、OpenCVのDNN機能)と、枠の表示(第3週)
 - [x] 検出と映像表示のスレッド分離(第4週。検出は最新の1枚だけを処理し、古いフレームは捨てる)
+- [x] 検知エリアの判定と、滞留時間による侵入判定(第5週。人の足元がエリア内に一定時間いたら侵入)
+- [x] 侵入時のスナップショット保存と、Discord通知(連発防止つき)(第7〜8週)
+- [x] イベント履歴(SQLite)と、管理画面(Python / Streamlit)(第9週)
+- [ ] 自動再起動(第10週)
+- [ ] 簡易トラッキング(必要になったら)
 - [ ] RTSP対応(OpenCVのffmpeg対応が必要)
 
 ## ビルド(Windows)
@@ -40,6 +45,56 @@ build\Release\camera_guard.exe
 - プロジェクトの一番上のフォルダで実行してください(設定ファイルの相対パスのため)。
 - `chcp 65001` は、コマンドプロンプトの日本語の文字化けを防ぎます。
 - `config/config.json` は `.gitignore` で除外してあります。Webhook URLなどの秘密情報はここに書き、GitHubには公開しないでください。公開してよいのは `config.example.json` だけです。
+
+## テスト
+
+外部ライブラリなしの、簡単なテストがあります(エリア判定・滞留時間)。
+
+```bat
+cmake --build build_cli --config Release
+build_cli\Release\zone_tests.exe
+```
+
+`ALL TESTS PASSED` と出れば成功です。通知まわり(連発防止・再送)のテストは `notifier_tests.exe`、履歴の保存(SQLite)のテストは `event_store_tests.exe` です。
+
+## 検知エリアの設定(config.json の zone)
+
+| 項目 | 意味 |
+|---|---|
+| `points` | エリアの頂点。画面の幅・高さを1.0とした座標 `[x, y]`(3点以上) |
+| `dwell_seconds` | この秒数、エリア内にいたら侵入と判定 |
+| `release_seconds` | 人が見えなくなってから、この秒数たったら「いなくなった」とみなす |
+
+## 通知の設定(Discord)
+
+1. 自分のDiscordサーバーで、通知を受け取りたいチャンネルの設定を開く(連携サービス → ウェブフック → 新しいウェブフック)。
+2. 「ウェブフックURLをコピー」を押す。
+3. `config/config.json` の `notify.discord_webhook_url` に貼り付ける。
+
+**このURLは秘密情報です。** `config.json` は `.gitignore` で除外してあります。公開・共有しないでください。
+もし漏れたら、Discord側でそのウェブフックを削除して、作り直してください。
+
+| 項目 | 意味 |
+|---|---|
+| `discord_webhook_url` | 空のままなら、通知は送らず、画像の保存だけ行う |
+| `cooldown_seconds` | 前回の通知から、この秒数が過ぎるまで、次の通知を送らない |
+| `snapshot_dir` | 侵入時の画像の保存先(人が映るので、公開しない) |
+
+## 管理画面(Python / Streamlit)
+
+C++の本体が `data/camera_guard.db`(SQLite)に、起動・侵入・カメラの切断と復帰を記録します。
+管理画面は、それを読み取りだけで表示します。本体と管理画面は、**ファイル(SQLite・画像)だけでつながっていて**、片方が止まっても、もう一方は影響を受けません。
+
+```bat
+python -m venv .venv
+.venv\Scripts\activate
+pip install -r dashboard\requirements.txt
+streamlit run dashboard/app.py --server.address localhost
+```
+
+- **`--server.address localhost` を必ず付けてください。** 付けないと、同じネットワークの他の人からも見られる可能性があります(侵入時の画像には人が映ります)。
+- `camera_guard.exe` は、プロジェクトの一番上のフォルダから実行してください(画像のパスが、そこからの相対のため)。
+- 管理画面のテスト: `python dashboard/test_db.py`
 
 ## 映像入力(config.json の camera.source)
 

@@ -9,14 +9,23 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 find_package(nlohmann_json CONFIG REQUIRED)
 find_package(spdlog CONFIG REQUIRED)
 find_package(OpenCV CONFIG REQUIRED)
+find_package(CURL CONFIG REQUIRED)
+find_package(unofficial-sqlite3 CONFIG REQUIRED)
 
+# ---- 本体 ----
 add_executable(camera_guard
     src/main.cpp
     src/common/config.cpp
     src/common/logger.cpp
+    src/common/time_util.cpp
+    src/storage/event_store.cpp
     src/capture/reconnecting_capture.cpp
     src/detector/yolo_dnn_detector.cpp
     src/detector/detection_worker.cpp
+    src/zone/zone.cpp
+    src/notifier/notification_worker.cpp
+    src/notifier/discord_notifier.cpp
+    src/notifier/snapshot.cpp
 )
 
 target_include_directories(camera_guard PRIVATE src)
@@ -24,11 +33,31 @@ target_link_libraries(camera_guard PRIVATE
     nlohmann_json::nlohmann_json
     spdlog::spdlog
     ${OpenCV_LIBS}
+    CURL::libcurl
+    unofficial::sqlite3::sqlite3
 )
 
-if(MSVC)
-    # /utf-8: ソース内の日本語を正しく扱う
-    target_compile_options(camera_guard PRIVATE /W4 /utf-8)
-else()
-    target_compile_options(camera_guard PRIVATE -Wall -Wextra)
-endif()
+# ---- テスト(外部ライブラリなし。第11週で GoogleTest に切り替える予定) ----
+enable_testing()
+add_executable(zone_tests tests/zone_test.cpp src/zone/zone.cpp)
+target_include_directories(zone_tests PRIVATE src)
+add_test(NAME zone_tests COMMAND zone_tests)
+
+add_executable(notifier_tests tests/notifier_test.cpp src/notifier/notification_worker.cpp)
+target_include_directories(notifier_tests PRIVATE src)
+target_link_libraries(notifier_tests PRIVATE spdlog::spdlog)
+add_test(NAME notifier_tests COMMAND notifier_tests)
+
+add_executable(event_store_tests tests/event_store_test.cpp src/storage/event_store.cpp src/common/time_util.cpp)
+target_include_directories(event_store_tests PRIVATE src)
+target_link_libraries(event_store_tests PRIVATE spdlog::spdlog unofficial::sqlite3::sqlite3)
+add_test(NAME event_store_tests COMMAND event_store_tests)
+
+foreach(target camera_guard zone_tests notifier_tests event_store_tests)
+    if(MSVC)
+        # /utf-8: ソース内の日本語を正しく扱う
+        target_compile_options(${target} PRIVATE /W4 /utf-8)
+    else()
+        target_compile_options(${target} PRIVATE -Wall -Wextra)
+    endif()
+endforeach()

@@ -2,6 +2,7 @@
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
+#include <ctime>
 #include <exception>
 #include <iostream>
 #include <memory>
@@ -29,6 +30,12 @@
 #include "detector/detection_worker.hpp"
 #include "detector/detector.hpp"
 #include "detector/yolo_dnn_detector.hpp"
+#include "notifier/cooldown.hpp"
+#include "notifier/discord_notifier.hpp"
+#include "notifier/notification_worker.hpp"
+#include "notifier/snapshot.hpp"
+#include "storage/event_store.hpp"
+#include "zone/zone.hpp"
 
 int main(int argc, char** argv) {
 #ifdef _WIN32
@@ -85,6 +92,46 @@ int main(int argc, char** argv) {
     std::uint64_t last_id = 0;
     std::size_t last_person_count = 0;
 
+    // 第5週: 検知エリアに、人が一定時間いたら「侵入」と判定する
+    cg::IntrusionDetector intrusion(cfg.zone.dwell_seconds, cfg.zone.release_seconds);
+    auto prev_zone_state = cg::IntrusionDetector::State::Idle;
+    const auto program_start = std::chrono::steady_clock::now();
+
+    // 第7〜8週: 侵入を検知したら、画像を保存して、Discordに通知する(連発は防ぐ)
+    cg::Cooldown cooldown(cfg.notify.cooldown_seconds);
+    std::unique_ptr<cg::NotificationWorker> notifier_worker;
+    if (!cfg.notify.discord_webhook_url.empty()) {
+        notifier_worker = std::make_unique<cg::NotificationWorker>(
+            std::make_unique<cg::DiscordNotifier>(cfg.notify.discord_webhook_url));
+        notifier_worker->start();
+        spdlog::info("Discord通知を有効にしました(連発防止: {}秒)", cfg.notify.cooldown_seconds);
+    } else {
+        spdlog::warn("Discord通知は無効です(notify.discord_webhook_url が未設定)。画像の保存だけ行います");
+    }
+    bool snapshot_pending = false;
+    double pending_dwell = 0.0;
+
+    // 第9週: 出来事(起動・侵入・カメラの切断と復帰)を、SQLiteに記録する。管理画面(Python)は、これを読む
+    std::unique_ptr<cg::EventStore> store;
+    try {
+        store = std::make_unique<cg::EventStore>(cfg.storage.db_path);
+        spdlog::info("イベント履歴を記録します: {}", cfg.storage.db_path);
+    } catch (const std::exception& e) {
+        // 記録の不具合で、監視そのものは止めない
+        spdlog::warn("イベント履歴のデータベースを使えません(記録せずに続けます): {}", e.what());
+    }
+    auto record = [&store](const cg::Event& event) {
+        if (store) store->insert(event, std::time(nullptr));
+    };
+    auto record_kind = [&record](const char* kind) {
+        cg::Event event;
+        event.kind = kind;
+        record(event);
+    };
+    record_kind("started");
+    bool prev_connected = false;
+    bool ever_connected = false;
+
     // 1秒ごとに計算する数字
     auto window_start = std::chrono::steady_clock::now();
     int frames_in_window = 0;
@@ -95,6 +142,18 @@ int main(int argc, char** argv) {
     while (true) {
         std::uint64_t id = 0;
         const bool have_frame = capture.get_latest(frame, id);
+
+        // カメラがつながった/切れたことを、履歴に残す(最初のつながりは、記録しない)
+        const bool connected = capture.connected();
+        if (connected != prev_connected) {
+            if (connected) {
+                if (ever_connected) record_kind("camera_restored");
+                ever_connected = true;
+            } else if (ever_connected) {
+                record_kind("camera_lost");
+            }
+            prev_connected = connected;
+        }
 
         if (!have_frame) {
             worker.clear_result();  // 切断中は、古い検出結果を残さない
@@ -122,18 +181,72 @@ int main(int argc, char** argv) {
             last_person_count = result.detections.size();
         }
 
+        // 検出された人の「足元」(枠の下辺の中央)が、検知エリアの中にあるかを調べる
+        std::vector<bool> in_zone(result.detections.size(), false);
+        bool person_in_zone = false;
+        if (have_frame && frame.cols > 0 && frame.rows > 0) {
+            for (std::size_t i = 0; i < result.detections.size(); ++i) {
+                const cv::Rect& b = result.detections[i].box;
+                // 画面の幅・高さを1.0とした座標にして、設定ファイルのエリアと比べる
+                const cg::Point foot{(b.x + b.width / 2.0) / frame.cols,
+                                     static_cast<double>(b.y + b.height) / frame.rows};
+                in_zone[i] = cg::point_in_polygon(cfg.zone.points, foot);
+                person_in_zone = person_in_zone || in_zone[i];
+            }
+        }
+
+        // 滞留時間を数えて、侵入かどうかを判定する
+        const double now_sec = std::chrono::duration<double>(now - program_start).count();
+        const auto zone = intrusion.update(person_in_zone, now_sec);
+        if (zone.intrusion_started) {
+            spdlog::warn("侵入を検知しました(エリア内に{:.1f}秒)", zone.dwell_seconds);
+            snapshot_pending = true;  // 枠などを描き終わったあとで、画像を保存する
+            pending_dwell = zone.dwell_seconds;
+        }
+        if (prev_zone_state == cg::IntrusionDetector::State::Intruding &&
+            zone.state == cg::IntrusionDetector::State::Idle) {
+            spdlog::info("エリア内に人がいなくなりました(侵入状態を解除)");
+        }
+        prev_zone_state = zone.state;
+
         // 映像がないとき(切断中)は、黒い画面を出す。映像があるときは、コピーに枠を描く
         cv::Mat view = have_frame ? frame.clone() : cv::Mat::zeros(360, 640, CV_8UC3);
 
         if (have_frame) {
+            // 検知エリアを描く(色:待機=青、人がいる=黄、侵入=赤)
+            cv::Scalar zone_color(255, 128, 0);
+            if (zone.state == cg::IntrusionDetector::State::Present) zone_color = cv::Scalar(0, 255, 255);
+            if (zone.state == cg::IntrusionDetector::State::Intruding) zone_color = cv::Scalar(0, 0, 255);
+            std::vector<cv::Point> polygon;
+            for (const auto& p : cfg.zone.points) {
+                polygon.emplace_back(static_cast<int>(p.x * view.cols), static_cast<int>(p.y * view.rows));
+            }
+            cv::polylines(view, polygon, true, zone_color, 2);
+
             // 枠は、直近に検出が終わったフレームのもの。少し遅れて、ついてくる
-            for (const auto& d : result.detections) {
-                cv::rectangle(view, d.box, cv::Scalar(0, 255, 0), 2);
+            // エリア内の人は赤、外の人は緑。足元の点も描く
+            for (std::size_t i = 0; i < result.detections.size(); ++i) {
+                const auto& d = result.detections[i];
+                const cv::Scalar color = in_zone[i] ? cv::Scalar(0, 0, 255) : cv::Scalar(0, 255, 0);
+                cv::rectangle(view, d.box, color, 2);
+                cv::circle(view, cv::Point(d.box.x + d.box.width / 2, d.box.y + d.box.height), 4, color, -1);
                 char label[32];
                 std::snprintf(label, sizeof(label), "person %.2f", d.confidence);
                 cv::putText(view, label, cv::Point(d.box.x, std::max(d.box.y - 6, 14)),
-                            cv::FONT_HERSHEY_SIMPLEX, 0.5, cv::Scalar(0, 255, 0), 1);
+                            cv::FONT_HERSHEY_SIMPLEX, 0.5, color, 1);
             }
+
+            // 画面の左上に、エリアの状態を出す
+            char zone_text[64];
+            if (zone.state == cg::IntrusionDetector::State::Intruding) {
+                std::snprintf(zone_text, sizeof(zone_text), "INTRUSION (%.1fs)", zone.dwell_seconds);
+            } else if (zone.state == cg::IntrusionDetector::State::Present) {
+                std::snprintf(zone_text, sizeof(zone_text), "in zone: %.1fs / %.1fs", zone.dwell_seconds,
+                              cfg.zone.dwell_seconds);
+            } else {
+                std::snprintf(zone_text, sizeof(zone_text), "zone: clear");
+            }
+            cv::putText(view, zone_text, cv::Point(10, 28), cv::FONT_HERSHEY_SIMPLEX, 0.8, zone_color, 2);
         }
 
         if (!capture.connected()) {
@@ -148,14 +261,44 @@ int main(int argc, char** argv) {
         cv::putText(view, status, cv::Point(10, view.rows - 12), cv::FONT_HERSHEY_SIMPLEX, 0.5,
                     cv::Scalar(0, 255, 0), 1);
 
+        // 侵入を検知した瞬間の画面(枠・エリア付き)を保存して、通知する。履歴にも残す
+        if (snapshot_pending && have_frame) {
+            snapshot_pending = false;
+            const std::time_t wall_time = std::time(nullptr);
+            const std::string path = cg::save_snapshot(view, cfg.notify.snapshot_dir, wall_time);
+            bool notified = false;
+            if (!path.empty()) {
+                spdlog::info("侵入時の画像を保存しました: {}", path);
+                // 画像は毎回保存するが、通知は、連発防止の時間が空いているときだけ
+                if (notifier_worker && cooldown.try_acquire(now_sec)) {
+                    cg::Notification n;
+                    n.message = "【侵入検知】エリア内に人を検知しました\n時刻: " +
+                                cg::format_time(wall_time, "%Y-%m-%d %H:%M:%S");
+                    n.image_path = path;
+                    notifier_worker->enqueue(std::move(n));
+                    notified = true;
+                } else if (notifier_worker) {
+                    spdlog::info("連発防止のため、通知は送りません");
+                }
+            }
+            cg::Event event;
+            event.kind = "intrusion";
+            event.dwell_seconds = pending_dwell;
+            event.snapshot_path = path;
+            event.notified = notified;
+            record(event);
+        }
+
         cv::imshow(window_name, view);
 
         const int key = cv::waitKey(10);
         if (key == 27 || key == 'q') break;  // Esc か q で終了
     }
 
+    record_kind("stopped");
     capture.stop();
     worker.stop();
+    if (notifier_worker) notifier_worker->stop();
     cv::destroyAllWindows();
     spdlog::info("終了します");
     spdlog::shutdown();

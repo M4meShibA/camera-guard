@@ -24,11 +24,17 @@ struct DetectorConfig {
 struct ZoneConfig {
     std::vector<Point> points;   // 検知エリアの頂点(3点以上)
     double dwell_seconds = 2.0;  // この秒数いたら侵入と判定
+    double release_seconds = 1.5;  // 人が見えなくなってから、この秒数たったら「いなくなった」とみなす
 };
 
 struct NotifyConfig {
     std::string discord_webhook_url;  // 秘密情報。ログに出さない
     int cooldown_seconds = 60;        // 通知の連発を防ぐ間隔
+    std::string snapshot_dir = "snapshots";  // 侵入時の画像の保存先
+};
+
+struct StorageConfig {
+    std::string db_path = "data/camera_guard.db";  // イベント履歴(SQLite)の保存先
 };
 
 struct LogConfig {
@@ -41,6 +47,7 @@ struct Config {
     DetectorConfig detector;
     ZoneConfig zone;
     NotifyConfig notify;
+    StorageConfig storage;
     LogConfig log;
 };
 
