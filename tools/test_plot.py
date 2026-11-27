@@ -65,13 +65,35 @@ with tempfile.TemporaryDirectory() as tmp:
     check(s["not_running_samples"] == 3, f"not running samples (got {s['not_running_samples']})")
     check(s["verdict"] == "stable", "restart: verdict by longest segment")
 
-    # 4. 短すぎる記録は、判定しない
+    # 4. 記録の空白: 3.4時間の記録 → 17時間の空白(ツールを止めていた)→ 新しいPIDで3.1時間の記録
+    #    (実際にあった場面。空白は、再起動とは数えず、「記録した時間」にも入れない)
+    p = tmp / "gap.csv"
+    t0 = datetime(2026, 11, 26, 19, 58, 0)
+    with open(p, "w", newline="", encoding="utf-8") as f:
+        w = csv.writer(f)
+        w.writerow(HEADER)
+        for m in range(int(3.4 * 60)):
+            w.writerow([(t0 + timedelta(minutes=m)).isoformat(timespec="seconds"), 1000, 1, 70, 75.0, 59.0, 27, 676])
+        start2 = t0 + timedelta(minutes=int(20.3 * 60))
+        for m in range(int(3.1 * 60)):
+            w.writerow([(start2 + timedelta(minutes=m)).isoformat(timespec="seconds"), 2000, 1, 3, 50.0, 54.0, 28, 680])
+    s = pr.make_report(str(p), str(tmp / "gap.png"), str(tmp / "gap.md"))
+    check(s["gap_count"] == 1, f"gap count (got {s['gap_count']})")
+    check(s["restarts"] == 0, f"gap is not a restart (got {s['restarts']})")
+    check(abs(s["recorded_hours"] - 6.5) < 0.1, f"recorded hours (got {s['recorded_hours']:.2f})")
+    check(abs(s["span_hours"] - 23.4) < 0.1, f"span hours (got {s['span_hours']:.2f})")
+    check(abs(s["gap_hours"] - 16.9) < 0.2, f"gap hours (got {s['gap_hours']:.2f})")
+    check(abs(s["longest_hours"] - 3.4) < 0.1, f"longest segment (got {s['longest_hours']:.2f})")
+    check("記録の空白" in (tmp / "gap.md").read_text(encoding="utf-8"), "gap row in md")
+    check("記録がある」と書いて" in pr.verdict_text(s), "verdict warns about the gap")
+
+    # 5. 短すぎる記録は、判定しない
     p = tmp / "short.csv"
     write_csv(p, 0.1, lambda m: 400)
     s = pr.make_report(str(p), str(tmp / "short.png"))
     check(s["verdict"] == "not_enough", f"short -> not_enough (got {s.get('verdict')})")
 
-    # 5. 空のCSV(見出しだけ)
+    # 6. 空のCSV(見出しだけ)
     p = tmp / "empty.csv"
     p.write_text(",".join(HEADER) + "\n", encoding="utf-8")
     check(pr.make_report(str(p), str(tmp / "empty.png"))["empty"], "empty csv")
