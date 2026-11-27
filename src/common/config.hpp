@@ -21,6 +21,13 @@ struct DetectorConfig {
     int input_size = 640;               // モデルの入力サイズ(書き出し時の imgsz と同じ)
 };
 
+struct MotionConfig {
+    bool enabled = true;               // false なら、動き検知を使わず、常にAIの検出を動かす
+    int pixel_threshold = 25;          // 明るさが、これ以上変わった画素を「変化」とみなす(1〜255。小さいほど敏感)
+    double min_changed_ratio = 0.005;  // 変化した画素が、画面のこの割合以上なら「動き」(0.0〜1.0。小さいほど敏感)
+    double hold_seconds = 5.0;         // 動き・人がなくなってから、この秒数は、検出を続ける
+};
+
 struct ZoneConfig {
     std::vector<Point> points;   // 検知エリアの頂点(3点以上)
     double dwell_seconds = 2.0;  // この秒数いたら侵入と判定
@@ -54,6 +61,7 @@ struct LogConfig {
 struct Config {
     CameraConfig camera;
     DetectorConfig detector;
+    MotionConfig motion;
     ZoneConfig zone;
     NotifyConfig notify;
     StorageConfig storage;

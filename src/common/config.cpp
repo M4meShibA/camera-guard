@@ -36,6 +36,15 @@ void validate(const Config& c) {
     if (c.detector.input_size < 32) {
         throw std::runtime_error("detector.input_size は32以上にしてください");
     }
+    if (c.motion.pixel_threshold < 1 || c.motion.pixel_threshold > 255) {
+        throw std::runtime_error("motion.pixel_threshold は1〜255にしてください");
+    }
+    if (c.motion.min_changed_ratio < 0.0 || c.motion.min_changed_ratio > 1.0) {
+        throw std::runtime_error("motion.min_changed_ratio は0.0〜1.0にしてください");
+    }
+    if (c.motion.hold_seconds < 0.0) {
+        throw std::runtime_error("motion.hold_seconds は0以上にしてください");
+    }
     if (c.zone.points.size() < 3) {
         throw std::runtime_error("zone.points は3点以上必要です");
     }
@@ -98,6 +107,14 @@ Config load_config(const std::string& path) {
             c.detector.confidence_threshold = get_or<double>(d, "confidence_threshold", 0.5);
             c.detector.nms_threshold = get_or<double>(d, "nms_threshold", 0.45);
             c.detector.input_size = get_or<int>(d, "input_size", 640);
+        }
+
+        if (j.contains("motion")) {
+            const json& m = j.at("motion");
+            c.motion.enabled = get_or<bool>(m, "enabled", true);
+            c.motion.pixel_threshold = get_or<int>(m, "pixel_threshold", 25);
+            c.motion.min_changed_ratio = get_or<double>(m, "min_changed_ratio", 0.005);
+            c.motion.hold_seconds = get_or<double>(m, "hold_seconds", 5.0);
         }
 
         const json& zone = j.at("zone");

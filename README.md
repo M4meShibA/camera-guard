@@ -14,6 +14,7 @@
 - [x] 侵入時のスナップショット保存と、Discord通知(連発防止つき)(第7〜8週)
 - [x] イベント履歴(SQLite)と、管理画面(Python / Streamlit)(第9週)
 - [x] 自動再起動・固まったときの検出(第10週。見守りスクリプト、ハートビート)
+- [x] 動き検知で、動きがないときはAIの検出を休止(CPU節約)(第11週)
 - [ ] 簡易トラッキング(必要になったら)
 - [ ] RTSP対応(OpenCVのffmpeg対応が必要)
 
@@ -130,6 +131,62 @@ powershell -ExecutionPolicy Bypass -File scripts\run_guard.ps1
 powershell -ExecutionPolicy Bypass -File scripts\install_task.ps1
 ```
 外すときは `scripts\uninstall_task.ps1` を実行します。
+
+## 長時間稼働テスト(メモリ・CPUの記録とグラフ)
+
+`camera_guard` を、見守りスクリプトの下で動かしながら、別の画面で記録ツールを動かします。
+
+```bat
+:: 画面1: 見守りスクリプトで、camera_guard を動かす
+powershell -ExecutionPolicy Bypass -File scripts\run_guard.ps1
+
+:: 画面2: メモリ・CPU・スレッド数・ハンドル数を、1分ごとにCSVへ記録する
+pip install -r tools\requirements.txt
+python tools\monitor_resources.py
+```
+
+- 24〜72時間たったら、画面2で Ctrl+C を押します。`logs/resources.png`(グラフ)と `logs/resources_summary.md`(結果の表)ができます。実行中も、1時間ごとに更新されます。
+- 途中で落ちて再起動されても、記録は続きます(グラフに赤い点線で出ます)。
+- READMEに載せるときは、`python tools\plot_resources.py logs\resources.csv --out-dir docs` で、`docs/` に出力できます。
+- 記録ツールのテスト: `python tools/test_plot.py`
+
+## 測定結果
+
+測定したPC: (CPU・メモリを書く)
+
+| 設定 | 1回の検出にかかった時間(infer) |
+|---|---|
+| Debugビルド / 入力640 | 10,000 ms 以上 |
+| Releaseビルド / 入力640 | 約 1,100 ms |
+| Releaseビルド / 入力320 | 約 500 ms |
+
+> 学び: 最適化のないDebugビルドは、AIの推論で、とても遅くなる。Releaseにして、入力サイズを小さくすると、実用の速さに近づく。
+
+長時間稼働テストの結果(24〜72時間): (ここに `logs/resources_summary.md` の表と、グラフを貼る)
+
+## 動き検知(CPUの節約)
+
+AIの検出は重いので、**動きがないときは休ませます**。画面を小さくして、ゆっくり更新する背景と比べる、とても軽い処理で、動きを調べます。
+
+- 動きがあった、または人が見えている間は、AIの検出を動かします。
+- 動きと人がなくなってから `hold_seconds` 秒たったら、検出を休止します。
+- 画面の下に、検出の状態が `[ON]` / `[IDLE]` で出ます。
+
+| 項目(`motion`) | 意味 |
+|---|---|
+| `enabled` | `false` にすると、動き検知を使わず、常にAIの検出を動かす |
+| `pixel_threshold` | 明るさが、これ以上変わった画素を「変化」とみなす(1〜255)。小さいほど敏感 |
+| `min_changed_ratio` | 変化した画素が、画面のこの割合以上なら「動き」(0.0〜1.0)。小さいほど敏感 |
+| `hold_seconds` | 動き・人がなくなってから、この秒数は検出を続ける |
+
+動き検知のテスト: `motion_tests.exe`
+
+### 効果の測定(CPU使用率、約3.4時間の連続稼働)
+
+| 設定 | CPU使用率(平均) |
+|---|---|
+| 動き検知なし(常にAIの検出を動かす) | 約 69 % |
+| 動き検知あり | (測定後に記入) |
 
 ## 映像入力(config.json の camera.source)
 

@@ -23,6 +23,8 @@ add_executable(camera_guard
     src/capture/reconnecting_capture.cpp
     src/detector/yolo_dnn_detector.cpp
     src/detector/detection_worker.cpp
+    src/detector/motion_analyzer.cpp
+    src/detector/motion_detector.cpp
     src/zone/zone.cpp
     src/notifier/notification_worker.cpp
     src/notifier/discord_notifier.cpp
@@ -54,12 +56,16 @@ target_include_directories(event_store_tests PRIVATE src)
 target_link_libraries(event_store_tests PRIVATE spdlog::spdlog unofficial::sqlite3::sqlite3)
 add_test(NAME event_store_tests COMMAND event_store_tests)
 
+add_executable(motion_tests tests/motion_test.cpp src/detector/motion_analyzer.cpp)
+target_include_directories(motion_tests PRIVATE src)
+add_test(NAME motion_tests COMMAND motion_tests)
+
 add_executable(heartbeat_tests tests/heartbeat_test.cpp src/common/heartbeat.cpp)
 target_include_directories(heartbeat_tests PRIVATE src)
 target_link_libraries(heartbeat_tests PRIVATE spdlog::spdlog)
 add_test(NAME heartbeat_tests COMMAND heartbeat_tests)
 
-foreach(target camera_guard zone_tests notifier_tests event_store_tests heartbeat_tests)
+foreach(target camera_guard zone_tests notifier_tests event_store_tests heartbeat_tests motion_tests)
     if(MSVC)
         # /utf-8: ソース内の日本語を正しく扱う
         target_compile_options(${target} PRIVATE /W4 /utf-8)

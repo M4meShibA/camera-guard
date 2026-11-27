@@ -33,6 +33,8 @@
 #include "common/logger.hpp"
 #include "detector/detection_worker.hpp"
 #include "detector/detector.hpp"
+#include "detector/detection_gate.hpp"
+#include "detector/motion_detector.hpp"
 #include "detector/yolo_dnn_detector.hpp"
 #include "notifier/cooldown.hpp"
 #include "notifier/discord_notifier.hpp"
@@ -117,6 +119,17 @@ int main(int argc, char** argv) {
     auto prev_zone_state = cg::IntrusionDetector::State::Idle;
     const auto program_start = std::chrono::steady_clock::now();
 
+    // 第11週: 動きがないときは、AIの検出を休ませて、CPUを節約する(動き検知は、とても軽い)
+    cg::MotionDetector motion(cfg.motion.pixel_threshold, cfg.motion.min_changed_ratio);
+    cg::DetectionGate gate(cfg.motion.hold_seconds);
+    bool gate_was_open = true;
+    bool detector_active = true;
+    if (cfg.motion.enabled) {
+        spdlog::info("動き検知を有効にしました(動きがなくなって{}秒後に、検出を休止します)", cfg.motion.hold_seconds);
+    } else {
+        spdlog::info("動き検知は無効です(常にAIの検出を動かします)");
+    }
+
     // 第10週: 「生きています」の合図を、ファイルに書く(固まったときに、見守りスクリプトが気づけるように)
     cg::Heartbeat heartbeat(cfg.watchdog.heartbeat_path, cfg.watchdog.heartbeat_interval_seconds);
     if (!cfg.display.show_window) {
@@ -183,11 +196,26 @@ int main(int argc, char** argv) {
 
         if (!have_frame) {
             worker.clear_result();  // 切断中は、古い検出結果を残さない
+            motion.reset();         // 映像が途切れたら、動き検知の背景も捨てる
         } else if (id != last_id) {
-            // 新しいフレームが来たら、検出スレッドに渡す(検出の完了は待たない)
             last_id = id;
             ++frames_in_window;
-            worker.submit(frame, id);
+
+            // 動きがあるか(軽い処理)を調べて、AIの検出(重い処理)を動かすかを決める
+            bool run_detector = true;
+            if (cfg.motion.enabled) {
+                const bool moving = motion.update(frame);
+                const bool person_seen = !worker.get_result().detections.empty();
+                const double t_now = std::chrono::duration<double>(std::chrono::steady_clock::now() - program_start).count();
+                run_detector = gate.should_detect(moving, person_seen, t_now);
+                if (run_detector != gate_was_open) {
+                    spdlog::info(run_detector ? "動きを検知しました。AIの検出を再開します"
+                                              : "動きがないため、AIの検出を休止します(CPUを節約)");
+                    gate_was_open = run_detector;
+                }
+            }
+            detector_active = run_detector;
+            if (run_detector) worker.submit(frame, id);  // 検出スレッドに渡す(検出の完了は待たない)
         }
 
         const cg::DetectionWorker::Result result = worker.get_result();
@@ -280,10 +308,10 @@ int main(int argc, char** argv) {
             cv::putText(view, "NO SIGNAL / RECONNECTING", cv::Point(20, 40),
                         cv::FONT_HERSHEY_SIMPLEX, 0.8, cv::Scalar(0, 0, 255), 2);
         }
-        char status[160];
+        char status[192];
         std::snprintf(status, sizeof(status),
-                      "view: %.0f fps  detect: %.1f /s (%.0f ms)  persons: %zu  reconnects: %llu",
-                      view_fps, detect_fps, result.infer_ms, result.detections.size(),
+                      "view: %.0f fps  detect: %.1f /s (%.0f ms) [%s]  persons: %zu  reconnects: %llu",
+                      view_fps, detect_fps, result.infer_ms, detector_active ? "ON" : "IDLE", result.detections.size(),
                       static_cast<unsigned long long>(capture.reconnect_count()));
         cv::putText(view, status, cv::Point(10, view.rows - 12), cv::FONT_HERSHEY_SIMPLEX, 0.5,
                     cv::Scalar(0, 255, 0), 1);

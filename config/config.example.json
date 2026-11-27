@@ -9,6 +9,12 @@
     "nms_threshold": 0.45,
     "input_size": 640
   },
+  "motion": {
+    "enabled": true,
+    "pixel_threshold": 25,
+    "min_changed_ratio": 0.005,
+    "hold_seconds": 5.0
+  },
   "zone": {
     "points": [[0.2, 0.3], [0.8, 0.3], [0.8, 0.9], [0.2, 0.9]],
     "dwell_seconds": 2.0,
