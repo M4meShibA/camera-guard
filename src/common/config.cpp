@@ -45,6 +45,12 @@ void validate(const Config& c) {
     if (c.motion.hold_seconds < 0.0) {
         throw std::runtime_error("motion.hold_seconds は0以上にしてください");
     }
+    if (c.tracking.iou_threshold < 0.0 || c.tracking.iou_threshold > 1.0) {
+        throw std::runtime_error("tracking.iou_threshold は0.0〜1.0にしてください");
+    }
+    if (c.tracking.max_age_seconds < 0.0) {
+        throw std::runtime_error("tracking.max_age_seconds は0以上にしてください");
+    }
     if (c.zone.points.size() < 3) {
         throw std::runtime_error("zone.points は3点以上必要です");
     }
@@ -115,6 +121,13 @@ Config load_config(const std::string& path) {
             c.motion.pixel_threshold = get_or<int>(m, "pixel_threshold", 25);
             c.motion.min_changed_ratio = get_or<double>(m, "min_changed_ratio", 0.005);
             c.motion.hold_seconds = get_or<double>(m, "hold_seconds", 5.0);
+        }
+
+        if (j.contains("tracking")) {
+            const json& t = j.at("tracking");
+            c.tracking.enabled = get_or<bool>(t, "enabled", true);
+            c.tracking.iou_threshold = get_or<double>(t, "iou_threshold", 0.2);
+            c.tracking.max_age_seconds = get_or<double>(t, "max_age_seconds", 1.5);
         }
 
         const json& zone = j.at("zone");

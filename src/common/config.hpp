@@ -28,6 +28,12 @@ struct MotionConfig {
     double hold_seconds = 5.0;         // 動き・人がなくなってから、この秒数は、検出を続ける
 };
 
+struct TrackingConfig {
+    bool enabled = true;           // true: 人ごとに追跡して、人ごとに滞留時間を数える / false: 「エリア内に誰かいる」時間を数える
+    double iou_threshold = 0.2;    // 前回の人と同じ人とみなす、枠の重なり具合の下限(0.0〜1.0)
+    double max_age_seconds = 1.5;  // この秒数、見えない人は、追跡をやめる
+};
+
 struct ZoneConfig {
     std::vector<Point> points;   // 検知エリアの頂点(3点以上)
     double dwell_seconds = 2.0;  // この秒数いたら侵入と判定
@@ -62,6 +68,7 @@ struct Config {
     CameraConfig camera;
     DetectorConfig detector;
     MotionConfig motion;
+    TrackingConfig tracking;
     ZoneConfig zone;
     NotifyConfig notify;
     StorageConfig storage;

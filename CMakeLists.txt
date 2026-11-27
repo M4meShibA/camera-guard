@@ -26,6 +26,8 @@ add_executable(camera_guard
     src/detector/motion_analyzer.cpp
     src/detector/motion_detector.cpp
     src/zone/zone.cpp
+    src/zone/track_zone.cpp
+    src/tracker/iou_tracker.cpp
     src/notifier/notification_worker.cpp
     src/notifier/discord_notifier.cpp
     src/notifier/snapshot.cpp
@@ -56,6 +58,10 @@ target_include_directories(event_store_tests PRIVATE src)
 target_link_libraries(event_store_tests PRIVATE spdlog::spdlog unofficial::sqlite3::sqlite3)
 add_test(NAME event_store_tests COMMAND event_store_tests)
 
+add_executable(tracker_tests tests/tracker_test.cpp src/tracker/iou_tracker.cpp src/zone/track_zone.cpp src/zone/zone.cpp)
+target_include_directories(tracker_tests PRIVATE src)
+add_test(NAME tracker_tests COMMAND tracker_tests)
+
 add_executable(motion_tests tests/motion_test.cpp src/detector/motion_analyzer.cpp)
 target_include_directories(motion_tests PRIVATE src)
 add_test(NAME motion_tests COMMAND motion_tests)
@@ -65,7 +71,7 @@ target_include_directories(heartbeat_tests PRIVATE src)
 target_link_libraries(heartbeat_tests PRIVATE spdlog::spdlog)
 add_test(NAME heartbeat_tests COMMAND heartbeat_tests)
 
-foreach(target camera_guard zone_tests notifier_tests event_store_tests heartbeat_tests motion_tests)
+foreach(target camera_guard zone_tests notifier_tests event_store_tests heartbeat_tests motion_tests tracker_tests)
     if(MSVC)
         # /utf-8: ソース内の日本語を正しく扱う
         target_compile_options(${target} PRIVATE /W4 /utf-8)

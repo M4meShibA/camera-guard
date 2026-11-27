@@ -56,6 +56,7 @@ def render() -> None:
         "滞在(秒)": round(e["dwell_seconds"], 1) if e["kind"] == "intrusion" and e["dwell_seconds"] is not None else None,
         "通知": "送信依頼" if e["notified"] else ("-" if e["kind"] == "intrusion" else ""),
         "画像": e["snapshot_path"] or "",
+        "詳細": e["detail"] or "",
     } for e in events])
     st.dataframe(table, use_container_width=True, hide_index=True)
 

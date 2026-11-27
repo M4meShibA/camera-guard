@@ -41,6 +41,8 @@
 #include "notifier/notification_worker.hpp"
 #include "notifier/snapshot.hpp"
 #include "storage/event_store.hpp"
+#include "tracker/iou_tracker.hpp"
+#include "zone/track_zone.hpp"
 #include "zone/zone.hpp"
 
 // Ctrl+C や、終了の要求(SIGTERM)を受けたら、この旗を立てて、ループを抜ける
@@ -117,6 +119,18 @@ int main(int argc, char** argv) {
     // 第5週: 検知エリアに、人が一定時間いたら「侵入」と判定する
     cg::IntrusionDetector intrusion(cfg.zone.dwell_seconds, cfg.zone.release_seconds);
     auto prev_zone_state = cg::IntrusionDetector::State::Idle;
+
+    // 第12週: 人ごとに追跡して(ID)、人ごとにエリア内にいる時間を数える
+    cg::IouTracker tracker(cfg.tracking.iou_threshold, cfg.tracking.max_age_seconds);
+    cg::PerTrackIntrusion per_track(cfg.zone.dwell_seconds, cfg.zone.release_seconds);
+    std::vector<cg::PerTrackIntrusion::Observation> tracked_observations;  // 直近の検出で見えた人と、エリア内か
+    std::vector<int> detection_track_ids;                                   // 直近の検出それぞれに付いたID
+    std::uint64_t last_tracked_count = 0;
+    if (cfg.tracking.enabled) {
+        spdlog::info("人ごとの追跡を有効にしました(人ごとに、{}秒エリア内にいたら侵入と判定します)", cfg.zone.dwell_seconds);
+    } else {
+        spdlog::info("人ごとの追跡は無効です(エリア内に誰かいる時間で判定します)");
+    }
     const auto program_start = std::chrono::steady_clock::now();
 
     // 第11週: 動きがないときは、AIの検出を休ませて、CPUを節約する(動き検知は、とても軽い)
@@ -149,6 +163,8 @@ int main(int argc, char** argv) {
     }
     bool snapshot_pending = false;
     double pending_dwell = 0.0;
+    int pending_people = 0;
+    std::string pending_detail;
 
     // 第9週: 出来事(起動・侵入・カメラの切断と復帰)を、SQLiteに記録する。管理画面(Python)は、これを読む
     std::unique_ptr<cg::EventStore> store;
@@ -238,7 +254,7 @@ int main(int argc, char** argv) {
 
         // 検出された人の「足元」(枠の下辺の中央)が、検知エリアの中にあるかを調べる
         std::vector<bool> in_zone(result.detections.size(), false);
-        bool person_in_zone = false;
+        int people_in_zone = 0;
         if (have_frame && frame.cols > 0 && frame.rows > 0) {
             for (std::size_t i = 0; i < result.detections.size(); ++i) {
                 const cv::Rect& b = result.detections[i].box;
@@ -246,23 +262,68 @@ int main(int argc, char** argv) {
                 const cg::Point foot{(b.x + b.width / 2.0) / frame.cols,
                                      static_cast<double>(b.y + b.height) / frame.rows};
                 in_zone[i] = cg::point_in_polygon(cfg.zone.points, foot);
-                person_in_zone = person_in_zone || in_zone[i];
+                if (in_zone[i]) ++people_in_zone;
             }
         }
 
         // 滞留時間を数えて、侵入かどうかを判定する
         const double now_sec = std::chrono::duration<double>(now - program_start).count();
-        const auto zone = intrusion.update(person_in_zone, now_sec);
-        if (zone.intrusion_started) {
-            spdlog::warn("侵入を検知しました(エリア内に{:.1f}秒)", zone.dwell_seconds);
+        auto zone_state = cg::IntrusionDetector::State::Idle;
+        double zone_dwell = 0.0;
+        bool intrusion_started = false;
+        std::string intrusion_detail;
+        std::vector<cg::PerTrackIntrusion::Person> zone_people;  // エリア内の人ごとの滞留(追跡が有効なとき)
+
+        if (cfg.tracking.enabled) {
+            if (!have_frame) {
+                tracker.reset();  // 映像が切れたら、追跡をやり直す
+                tracked_observations.clear();
+                detection_track_ids.clear();
+            } else if (result.processed_count != last_tracked_count) {
+                // 新しい検出結果が来たときだけ、トラッカーを更新する(同じ結果で、何度も更新しない)
+                last_tracked_count = result.processed_count;
+                std::vector<cg::TrackBox> boxes;
+                for (const auto& d : result.detections) {
+                    boxes.push_back({static_cast<double>(d.box.x), static_cast<double>(d.box.y),
+                                     static_cast<double>(d.box.width), static_cast<double>(d.box.height)});
+                }
+                tracker.update(boxes, now_sec);
+                detection_track_ids = tracker.last_assignment();
+                tracked_observations.clear();
+                for (std::size_t i = 0; i < detection_track_ids.size() && i < in_zone.size(); ++i) {
+                    tracked_observations.push_back({detection_track_ids[i], in_zone[i]});
+                }
+            }
+            const auto upd = per_track.update(tracked_observations, tracker.alive_ids(), now_sec);
+            zone_state = upd.state;
+            zone_dwell = upd.max_dwell_seconds;
+            zone_people = upd.people_in_zone;
+            intrusion_started = !upd.newly_intruding.empty();
+            if (intrusion_started) {
+                intrusion_detail = "ID:";
+                for (const int id : upd.newly_intruding) intrusion_detail += " " + std::to_string(id);
+                intrusion_detail += " / エリア内の人数: " + std::to_string(people_in_zone);
+            }
+        } else {
+            const auto zone = intrusion.update(people_in_zone > 0, now_sec);
+            zone_state = zone.state;
+            zone_dwell = zone.dwell_seconds;
+            intrusion_started = zone.intrusion_started;
+            if (intrusion_started) intrusion_detail = "エリア内の人数: " + std::to_string(people_in_zone);
+        }
+
+        if (intrusion_started) {
+            spdlog::warn("侵入を検知しました(エリア内に{:.1f}秒、エリア内の人数: {}人)", zone_dwell, people_in_zone);
             snapshot_pending = true;  // 枠などを描き終わったあとで、画像を保存する
-            pending_dwell = zone.dwell_seconds;
+            pending_dwell = zone_dwell;
+            pending_people = people_in_zone;
+            pending_detail = intrusion_detail;
         }
         if (prev_zone_state == cg::IntrusionDetector::State::Intruding &&
-            zone.state == cg::IntrusionDetector::State::Idle) {
+            zone_state == cg::IntrusionDetector::State::Idle) {
             spdlog::info("エリア内に人がいなくなりました(侵入状態を解除)");
         }
-        prev_zone_state = zone.state;
+        prev_zone_state = zone_state;
 
         // 映像がないとき(切断中)は、黒い画面を出す。映像があるときは、コピーに枠を描く
         cv::Mat view = have_frame ? frame.clone() : cv::Mat::zeros(360, 640, CV_8UC3);
@@ -270,8 +331,8 @@ int main(int argc, char** argv) {
         if (have_frame) {
             // 検知エリアを描く(色:待機=青、人がいる=黄、侵入=赤)
             cv::Scalar zone_color(255, 128, 0);
-            if (zone.state == cg::IntrusionDetector::State::Present) zone_color = cv::Scalar(0, 255, 255);
-            if (zone.state == cg::IntrusionDetector::State::Intruding) zone_color = cv::Scalar(0, 0, 255);
+            if (zone_state == cg::IntrusionDetector::State::Present) zone_color = cv::Scalar(0, 255, 255);
+            if (zone_state == cg::IntrusionDetector::State::Intruding) zone_color = cv::Scalar(0, 0, 255);
             std::vector<cv::Point> polygon;
             for (const auto& p : cfg.zone.points) {
                 polygon.emplace_back(static_cast<int>(p.x * view.cols), static_cast<int>(p.y * view.rows));
@@ -285,18 +346,32 @@ int main(int argc, char** argv) {
                 const cv::Scalar color = in_zone[i] ? cv::Scalar(0, 0, 255) : cv::Scalar(0, 255, 0);
                 cv::rectangle(view, d.box, color, 2);
                 cv::circle(view, cv::Point(d.box.x + d.box.width / 2, d.box.y + d.box.height), 4, color, -1);
-                char label[32];
-                std::snprintf(label, sizeof(label), "person %.2f", d.confidence);
+                char label[48];
+                const bool has_id = cfg.tracking.enabled && i < detection_track_ids.size();
+                if (has_id) {
+                    // 「ID3  2.1s」のように、人ごとの番号と、エリア内にいる時間を出す
+                    double person_dwell = -1.0;
+                    for (const auto& person : zone_people) {
+                        if (person.track_id == detection_track_ids[i]) person_dwell = person.dwell_seconds;
+                    }
+                    if (person_dwell >= 0.0) {
+                        std::snprintf(label, sizeof(label), "ID%d  %.1fs", detection_track_ids[i], person_dwell);
+                    } else {
+                        std::snprintf(label, sizeof(label), "ID%d", detection_track_ids[i]);
+                    }
+                } else {
+                    std::snprintf(label, sizeof(label), "person %.2f", d.confidence);
+                }
                 cv::putText(view, label, cv::Point(d.box.x, std::max(d.box.y - 6, 14)),
                             cv::FONT_HERSHEY_SIMPLEX, 0.5, color, 1);
             }
 
             // 画面の左上に、エリアの状態を出す
             char zone_text[64];
-            if (zone.state == cg::IntrusionDetector::State::Intruding) {
-                std::snprintf(zone_text, sizeof(zone_text), "INTRUSION (%.1fs)", zone.dwell_seconds);
-            } else if (zone.state == cg::IntrusionDetector::State::Present) {
-                std::snprintf(zone_text, sizeof(zone_text), "in zone: %.1fs / %.1fs", zone.dwell_seconds,
+            if (zone_state == cg::IntrusionDetector::State::Intruding) {
+                std::snprintf(zone_text, sizeof(zone_text), "INTRUSION (%.1fs)", zone_dwell);
+            } else if (zone_state == cg::IntrusionDetector::State::Present) {
+                std::snprintf(zone_text, sizeof(zone_text), "in zone: %.1fs / %.1fs", zone_dwell,
                               cfg.zone.dwell_seconds);
             } else {
                 std::snprintf(zone_text, sizeof(zone_text), "zone: clear");
@@ -328,7 +403,8 @@ int main(int argc, char** argv) {
                 if (notifier_worker && cooldown.try_acquire(now_sec)) {
                     cg::Notification n;
                     n.message = "【侵入検知】エリア内に人を検知しました\n時刻: " +
-                                cg::format_time(wall_time, "%Y-%m-%d %H:%M:%S");
+                                cg::format_time(wall_time, "%Y-%m-%d %H:%M:%S") +
+                                "\nエリア内の人数: " + std::to_string(pending_people) + "人";
                     n.image_path = path;
                     notifier_worker->enqueue(std::move(n));
                     notified = true;
@@ -341,6 +417,7 @@ int main(int argc, char** argv) {
             event.dwell_seconds = pending_dwell;
             event.snapshot_path = path;
             event.notified = notified;
+            event.detail = pending_detail;
             record(event);
         }
 
