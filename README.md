@@ -177,7 +177,7 @@ streamlit run dashboard/app.py --server.address localhost
 | 動き検知あり | **15.1時間**の連続稼働(2026-11-27 21:41〜11-28 12:48。再起動0回、記録の空白なし) | 約46.5MBで一定(-0.04 MB/時間) | **約 2.1 %**(待機中は 1.4〜1.9 %) | 621で一定 |
 
 <!-- docs/resources.png を置いたら、次の行のコメントを外す -->
-<!-- ![15.1時間の連続稼働](docs/resources.png) -->
+![15.1時間の連続稼働](docs/resources.png)
 
 **注意して読んでください。**
 
