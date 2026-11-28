@@ -157,7 +157,7 @@ streamlit run dashboard/app.py --server.address localhost
 
 ## 測定結果
 
-測定したPC:12th Gen Intel Core i7-1255U(メモリ: **(容量を書く)**)、CPUのみ(GPUなし)
+測定したPC:12th Gen Intel Core i7-1255U(メモリ: **(15,7㎇)**)、CPUのみ(GPUなし)
 
 ### AIの検出1回にかかる時間
 
