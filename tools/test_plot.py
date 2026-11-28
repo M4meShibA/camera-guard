@@ -46,6 +46,7 @@ with tempfile.TemporaryDirectory() as tmp:
     write_csv(p, 24, lambda m: 400 + (m % 7) * 0.3)
     s = pr.make_report(str(p), str(tmp / "stable.png"), str(tmp / "stable.md"))
     check(s["restarts"] == 0, "stable: no restarts")
+    check(s["handles_early"] == 300 and s["handles_late"] == 300 and s["handles_max"] == 300, "stable: handles")
     check(s["verdict"] == "stable", f"stable verdict (got {s.get('verdict')})")
     check((tmp / "stable.png").stat().st_size > 5000, "stable: png created")
     check("再起動の回数" in (tmp / "stable.md").read_text(encoding="utf-8"), "stable: md created")

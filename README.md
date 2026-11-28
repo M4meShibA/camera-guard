@@ -1,237 +1,207 @@
 # camera-guard
 
-監視カメラ向けの侵入検知システム(C++)。開発中。
+C++で作った、**監視カメラ向けの侵入検知システム**です。カメラの映像から人を検出し、指定したエリアに人がいたら、画像を保存して、Discordに通知します。
 
-## 今の状態(第1週)
+「動くデモ」ではなく、**止まらずに動き続けること**を意識して作りました(自動再接続、固まったときの検出と再起動、長時間の連続稼働の測定)。
 
-- [x] フォルダ構成・CMake
-- [x] 設定ファイル(config.json)の読み込みと確認
-- [x] ログ出力(画面+ファイル)
-- [x] 映像取得・自動再接続(第2週。カメラ番号・動画ファイル。RTSPは今後)
-- [x] 人の検出(YOLO11n、OpenCVのDNN機能)と、枠の表示(第3週)
-- [x] 検出と映像表示のスレッド分離(第4週。検出は最新の1枚だけを処理し、古いフレームは捨てる)
-- [x] 検知エリアの判定と、滞留時間による侵入判定(第5週。人の足元がエリア内に一定時間いたら侵入)
-- [x] 侵入時のスナップショット保存と、Discord通知(連発防止つき)(第7〜8週)
-- [x] イベント履歴(SQLite)と、管理画面(Python / Streamlit)(第9週)
-- [x] 自動再起動・固まったときの検出(第10週。見守りスクリプト、ハートビート)
-- [x] 動き検知で、動きがないときはAIの検出を休止(CPU節約)(第11週)
-- [x] 人ごとの追跡(ID)と、人ごとの滞留時間での侵入判定(第12週)
-- [ ] RTSP対応(OpenCVのffmpeg対応が必要)
+> **開発中のプロジェクトです。** 学習とポートフォリオが目的で、防犯機器として販売・利用するためのものではありません(「限界」と「ライセンス」を参照)。
 
-## ビルド(Windows)
+<!-- docs/screenshot.png を置いたら、次の行のコメントを外す -->
+<!-- ![実行中の画面](docs/screenshot.png) -->
 
-必要なもの: Visual Studio 2026(C++によるデスクトップ開発。CMake付き)、Git、vcpkg
-(別にCMakeを入れる場合は、Visual Studio 2026に対応した4.2以上)
+## できること
 
-```bat
-:: vcpkgを入れる(最初の1回だけ)
-git clone https://github.com/microsoft/vcpkg C:\vcpkg
-C:\vcpkg\bootstrap-vcpkg.bat
+- **カメラ入力**:PCのカメラ、または動画ファイル。映像が切れたら、自動で再接続します。
+- **人の検出**:YOLO11n(OpenCVのDNN機能)で、人だけを検出します。
+- **動き検知**:動きがないときは、重いAIの検出を休ませて、CPUを節約します。
+- **追跡**:検出した人に番号(ID)を付けて、**人ごとに**エリア内にいる時間を数えます。
+- **侵入判定**:同じ人が、エリア内に一定時間いたら、侵入と判定します。顔認識など、個人を特定する機能は、ありません。
+- **通知**:侵入した瞬間の画像を保存して、Discordに送ります(連発防止、失敗時の再送つき)。
+- **履歴と管理画面**:出来事をSQLiteに記録し、Python(Streamlit)の管理画面で見られます。
+- **自動再起動**:見守りスクリプトが、落ちたら起動し直し、固まったことも検出して、強制終了してから起動し直します。
+- **長時間稼働の測定**:メモリ・CPU・スレッド数・ハンドル数を記録して、グラフにします。
 
-:: このフォルダで、「x64 Native Tools Command Prompt for VS 2026」を開いて実行
-cmake -B build -S . -DCMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake
-cmake --build build --config Release
+## 全体の構成
+
+```mermaid
+flowchart LR
+    CAM["カメラ"] --> CAP["映像取得スレッド<br/>切れたら自動で再接続"]
+    CAP --> MAIN["メインループ<br/>表示・判定"]
+    MAIN --> MOT["動き検知"]
+    MOT -->|"動きあり"| DET["検出スレッド<br/>YOLO11n"]
+    DET --> TRK["追跡(ID付与)"]
+    TRK --> ZONE["エリア判定<br/>人ごとの滞留時間"]
+    ZONE --> EVT{"侵入"}
+    EVT --> SNAP["画像を保存"]
+    EVT --> NOTI["通知スレッド<br/>Discord・再送"]
+    EVT --> DB[("SQLite<br/>履歴")]
+    DB --> DASH["管理画面<br/>Streamlit"]
+    SUP["見守りスクリプト<br/>PowerShell"] -. "起動・再起動" .-> MAIN
+    MAIN -. "生存の合図" .-> SUP
 ```
 
-最初の cmake は、ライブラリのビルドで数分〜十数分かかります。
+C++の本体と、Pythonの管理画面は、**SQLiteと画像ファイルだけでつながっています**(ネットワーク通信は使いません)。片方が止まっても、もう一方は影響を受けません。
 
-## 実行
+## 設計のポイント
 
-```bat
-copy config\config.example.json config\config.json
-chcp 65001
-build\Release\camera_guard.exe
-```
+- **スレッドを分けています。** 映像取得、AIの検出、通知の送信は、別のスレッドです。AIの検出に約0.5秒かかっても、映像の表示は止まりません。検出スレッドは、**最新の1枚だけ**を処理して、古いフレームは捨てます(遅れが溜まらない)。
+- **ロジックを、OpenCVから切り離しています。** 動きの分析、追跡、エリア判定、連発防止などの中心は、OpenCVに依存しない形にして、**単体テストで動作を確かめています**。
+- **壊れても、立ち直る作りです。** 映像が切れても自動で再接続し、本体が落ちたら見守りスクリプトが起動し直します。落ちずに固まった場合は、本体が書く「生存の合図」(`data/heartbeat.txt`)が止まったことで気づき、強制終了して起動し直します。
+- **秘密情報を、公開しない作りです。** Webhook URLなどは `config/config.json` にだけ書き、`.gitignore` で除外しています。ログにも出しません。
+- **記録の失敗で、監視を止めません。** SQLiteへの書き込みに失敗しても、本体は動き続けます。
 
-- プロジェクトの一番上のフォルダで実行してください(設定ファイルの相対パスのため)。
-- `chcp 65001` は、コマンドプロンプトの日本語の文字化けを防ぎます。
-- `config/config.json` は `.gitignore` で除外してあります。Webhook URLなどの秘密情報はここに書き、GitHubには公開しないでください。公開してよいのは `config.example.json` だけです。
+## 動作環境
 
-## テスト
+Windows 10 / 11(カメラ入力にDirectShow、見守りにPowerShellを使っています)。GPUは不要です。
 
-外部ライブラリなしの、簡単なテストがあります(エリア判定・滞留時間)。
+必要なもの:Visual Studio 2026(「C++によるデスクトップ開発」)、Git、[vcpkg](https://github.com/microsoft/vcpkg)、Python 3(管理画面・測定ツール用)
 
-```bat
+## 使い方
+
+### 1. ビルド
+
+```powershell
+git clone https://github.com/<ユーザー名>/camera-guard
+cd camera-guard
+cmake -B build_cli -S . -DCMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake
 cmake --build build_cli --config Release
-build_cli\Release\zone_tests.exe
 ```
 
-`ALL TESTS PASSED` と出れば成功です。通知まわり(連発防止・再送)のテストは `notifier_tests.exe`、履歴の保存(SQLite)のテストは `event_store_tests.exe`、生存の合図のテストは `heartbeat_tests.exe` です。
+最初のcmakeは、OpenCVのビルドで、数十分かかります。**Debugビルドは、AIの検出がとても遅い**(1回10秒以上)ので、必ずReleaseを使ってください。
 
-## 検知エリアの設定(config.json の zone)
+### 2. モデルの用意
 
-| 項目 | 意味 |
-|---|---|
-| `points` | エリアの頂点。画面の幅・高さを1.0とした座標 `[x, y]`(3点以上) |
-| `dwell_seconds` | この秒数、エリア内にいたら侵入と判定 |
-| `release_seconds` | 人が見えなくなってから、この秒数たったら「いなくなった」とみなす |
+モデルのファイル(`models/yolo11n.onnx`)は、ライセンスの都合で、このリポジトリに含めていません。
 
-## 通知の設定(Discord)
+```powershell
+pip install ultralytics
+yolo export model=yolo11n.pt format=onnx imgsz=320   # 速度を優先する場合。精度を優先するなら 640
+```
 
-1. 自分のDiscordサーバーで、通知を受け取りたいチャンネルの設定を開く(連携サービス → ウェブフック → 新しいウェブフック)。
-2. 「ウェブフックURLをコピー」を押す。
-3. `config/config.json` の `notify.discord_webhook_url` に貼り付ける。
+できた `yolo11n.onnx` を `models/` に置きます。`imgsz` を変えたときは、`config.json` の `detector.input_size` も、同じ値にします。
 
-**このURLは秘密情報です。** `config.json` は `.gitignore` で除外してあります。公開・共有しないでください。
-もし漏れたら、Discord側でそのウェブフックを削除して、作り直してください。
+### 3. 設定
 
-| 項目 | 意味 |
-|---|---|
-| `discord_webhook_url` | 空のままなら、通知は送らず、画像の保存だけ行う |
-| `cooldown_seconds` | 前回の通知から、この秒数が過ぎるまで、次の通知を送らない |
-| `snapshot_dir` | 侵入時の画像の保存先(人が映るので、公開しない) |
+```powershell
+copy config\config.example.json config\config.json
+```
 
-## 管理画面(Python / Streamlit)
+`config.json` を開いて、次を設定します。
 
-C++の本体が `data/camera_guard.db`(SQLite)に、起動・侵入・カメラの切断と復帰を記録します。
-管理画面は、それを読み取りだけで表示します。本体と管理画面は、**ファイル(SQLite・画像)だけでつながっていて**、片方が止まっても、もう一方は影響を受けません。
+- `notify.discord_webhook_url`:Discordの通知先(空のままなら、通知せず、画像の保存だけ行います)。**このURLは秘密情報です。公開しないでください。**
+- `zone.points`:検知エリアの頂点。画面の幅・高さを1.0とした座標 `[x, y]`(3点以上)。
 
-```bat
+### 4. 実行
+
+```powershell
+# 見守りスクリプトの下で動かす(落ちたら起動し直す)
+powershell -ExecutionPolicy Bypass -File scripts\run_guard.ps1
+
+# または、直接
+build_cli\Release\camera_guard.exe
+```
+
+終了は、映像ウィンドウで `q` か `Esc`(または Ctrl+C)です。
+
+### 5. 管理画面
+
+```powershell
 python -m venv .venv
 .venv\Scripts\activate
 pip install -r dashboard\requirements.txt
 streamlit run dashboard/app.py --server.address localhost
 ```
 
-- **`--server.address localhost` を必ず付けてください。** 付けないと、同じネットワークの他の人からも見られる可能性があります(侵入時の画像には人が映ります)。
-- `camera_guard.exe` は、プロジェクトの一番上のフォルダから実行してください(画像のパスが、そこからの相対のため)。
-- 管理画面のテスト: `python dashboard/test_db.py`
+**`--server.address localhost` を必ず付けてください。** 付けないと、同じネットワークの他の人から、侵入時の画像(人が映ります)が見られる可能性があります。
 
-## 常時稼働(自動再起動)
+## 設定ファイル(`config/config.json`)
 
-`scripts/run_guard.ps1`(見守りスクリプト)が、`camera_guard.exe` を起動して、見守ります。
+主な項目です。全体は `config/config.example.json` にあります。
 
-```bat
-powershell -ExecutionPolicy Bypass -File scripts\run_guard.ps1
-```
+| セクション | 項目 | 既定値 | 意味 |
+|---|---|---|---|
+| `camera` | `source` | `"0"` | カメラ番号、または動画ファイルのパス |
+| | `reconnect_interval_ms` | 3000 | 映像が切れたとき、再接続を試す間隔 |
+| `detector` | `model_path` | `models/yolo11n.onnx` | モデルのファイル |
+| | `confidence_threshold` | 0.5 | これ未満の自信の検出は捨てる |
+| | `input_size` | 640 | モデルの入力サイズ(書き出し時の `imgsz` と同じ値) |
+| `motion` | `enabled` | true | 動き検知を使う(false なら、常にAIの検出を動かす) |
+| | `pixel_threshold` | 25 | 明るさがこれ以上変わった画素を「変化」とみなす(小さいほど敏感) |
+| | `min_changed_ratio` | 0.005 | 変化した画素が、画面のこの割合以上なら「動き」(小さいほど敏感) |
+| | `hold_seconds` | 5.0 | 動き・人がなくなってから、この秒数は検出を続ける |
+| `tracking` | `enabled` | true | 人ごとに追跡する(false なら、「エリア内に誰かいる」時間で判定) |
+| | `iou_threshold` | 0.2 | 同じ人とみなす、枠の重なり具合の下限 |
+| | `max_age_seconds` | 1.5 | この秒数、見えない人は追跡をやめる |
+| `zone` | `points` | 長方形 | 検知エリアの頂点(画面の幅・高さを1.0とした座標) |
+| | `dwell_seconds` | 2.0 | 同じ人がこの秒数いたら、侵入と判定 |
+| | `release_seconds` | 1.5 | 見えなくなってからこの秒数で、「出た」とみなす |
+| `notify` | `discord_webhook_url` | 空 | 通知先(秘密情報) |
+| | `cooldown_seconds` | 60 | 前回の通知から、この秒数は次の通知を送らない |
+| | `snapshot_dir` | `snapshots` | 侵入時の画像の保存先 |
+| `storage` | `db_path` | `data/camera_guard.db` | 履歴(SQLite)の保存先 |
+| `display` | `show_window` | true | false にすると、映像ウィンドウなしで動く(常時稼働向け) |
+| `watchdog` | `heartbeat_path` | `data/heartbeat.txt` | 生存の合図を書くファイル |
 
-| 状況 | 見守りスクリプトの動き |
+## 常時稼働
+
+`scripts/run_guard.ps1` が、本体を見守ります。
+
+| 状況 | 動き |
 |---|---|
-| `q` / Esc / Ctrl+C で、正常に終了(終了コード0) | 見守りも終わる |
-| 設定ファイルやモデルの問題で、起動に失敗(終了コード10) | 再起動しても直らないので、見守りも終わる |
-| クラッシュ、強制終了(タスクマネージャーでの終了は1)など | 5秒待って、起動し直す。続けて落ちるときは、待ち時間を2倍ずつ増やす(最大120秒) |
-| 落ちずに、固まって動かない | 本体が書く「生きています」の合図(`data/heartbeat.txt`)が60秒止まったら、強制終了して、起動し直す |
+| 正常に終了(終了コード0) | 見守りも終わる |
+| 起動に失敗(終了コード10。設定やモデルの問題) | 再起動しても直らないので、見守りも終わる |
+| クラッシュ、強制終了など | 5秒待って起動し直す。続けて落ちるときは、待ち時間を2倍ずつ増やす(最大120秒) |
+| 落ちずに固まった | 生存の合図が60秒止まったら、強制終了して起動し直す |
 
-見守りの記録は `logs/supervisor.log` に残ります。
-
-### 映像ウィンドウなしで動かす
-`config.json` に、次を書くと、映像ウィンドウを出さずに動きます(CPUの節約)。終了は Ctrl+C です。
-
-```json
-"display": { "show_window": false }
-```
-
-### Windowsの設定(24時間動かすとき)
-- 電源の設定で、スリープを「なし」にする。
-- Windows Updateの、自動再起動の時間を、監視が不要な時間帯にする(アクティブ時間の設定)。
-- 有線LANを使う。ノートPCは、常に電源につなぎ、熱がこもらないようにする。
-
-### ログオン時に、自動で始める(任意)
-```bat
-powershell -ExecutionPolicy Bypass -File scripts\install_task.ps1
-```
-外すときは `scripts\uninstall_task.ps1` を実行します。
-
-## 長時間稼働テスト(メモリ・CPUの記録とグラフ)
-
-`camera_guard` を、見守りスクリプトの下で動かしながら、別の画面で記録ツールを動かします。
-
-```bat
-:: 画面1: 見守りスクリプトで、camera_guard を動かす
-powershell -ExecutionPolicy Bypass -File scripts\run_guard.ps1
-
-:: 画面2: メモリ・CPU・スレッド数・ハンドル数を、1分ごとにCSVへ記録する
-pip install -r tools\requirements.txt
-python tools\monitor_resources.py
-```
-
-- 24〜72時間たったら、画面2で Ctrl+C を押します。`logs/resources.png`(グラフ)と `logs/resources_summary.md`(結果の表)ができます。実行中も、1時間ごとに更新されます。
-- 途中で落ちて再起動されても、記録は続きます(グラフに赤い点線で出ます)。
-- READMEに載せるときは、`python tools\plot_resources.py logs\resources.csv --out-dir docs` で、`docs/` に出力できます。
-- 記録ツールのテスト: `python tools/test_plot.py`
+24時間動かすときは、電源の設定で**スリープを無効**にし、Windows Updateの自動再起動の時間を外してください。ログオン時に自動で始める登録(任意)は、`scripts/install_task.ps1` です。
 
 ## 測定結果
 
-測定したPC: (CPU・メモリを書く)
+測定したPC:12th Gen Intel Core i7-1255U(メモリ: **(容量を書く)**)、CPUのみ(GPUなし)
 
-| 設定 | 1回の検出にかかった時間(infer) |
+### AIの検出1回にかかる時間
+
+| 設定 | 検出1回の時間 |
 |---|---|
 | Debugビルド / 入力640 | 10,000 ms 以上 |
 | Releaseビルド / 入力640 | 約 1,100 ms |
 | Releaseビルド / 入力320 | 約 500 ms |
 
-> 学び: 最適化のないDebugビルドは、AIの推論で、とても遅くなる。Releaseにして、入力サイズを小さくすると、実用の速さに近づく。
+最適化のないDebugビルドは、AIの推論で、極端に遅くなります。Releaseにして、入力サイズを小さくすると、実用の速さに近づきました。
 
-長時間稼働テストの結果(24〜72時間): (ここに `logs/resources_summary.md` の表と、グラフを貼る)
+### 長時間稼働(メモリ・CPU・ハンドル数)
 
-## 人ごとの追跡(トラッキング)
+| 測定 | 内容 | メモリ | CPU(平均) | ハンドル数 |
+|---|---|---|---|---|
+| 動き検知なし | 3.4時間の連続稼働(常にAIの検出を動かす) | 約75MBで一定(+0.01 MB/時間) | 約 69 % | 約676で一定 |
+| 動き検知あり | **15.1時間**の連続稼働(2026-11-27 21:41〜11-28 12:48。再起動0回、記録の空白なし) | 約46.5MBで一定(-0.04 MB/時間) | **約 2.1 %**(待機中は 1.4〜1.9 %) | 621で一定 |
 
-検出された人に、番号(ID)を付けて追いかけ、**人ごとに**エリア内にいる時間を数えます。
+<!-- docs/resources.png を置いたら、次の行のコメントを外す -->
+<!-- ![15.1時間の連続稼働](docs/resources.png) -->
 
-- 従来の方式は「エリア内に誰かいる」時間を数えていたため、Aさんが1秒、続けてBさんが1秒、エリアを横切ると、「2秒いた」として、**誤って侵入と判定**しました。人ごとの方式では、誰も2秒いなければ、侵入になりません(`tests/tracker_test.cpp` に、この場面のテストがあります)。
-- 追跡は、検出された枠の**重なり具合(IoU)**で、前回の人と今回の人を結びつけます(重なりが大きい組み合わせから順に)。
-- 画面には、人ごとに `ID3  2.1s` のように、番号とエリア内にいる時間が出ます。
-- 通知は、侵入1回ごとに送ります(連発防止あり)。通知と履歴には、エリア内の人数とIDが残ります。
+**注意して読んでください。**
 
-| 項目(`tracking`) | 意味 |
-|---|---|
-| `enabled` | `false` にすると、追跡せず、「エリア内に誰かいる」時間で判定する(従来の方式) |
-| `iou_threshold` | 前回の人と同じ人とみなす、枠の重なり具合の下限(0.0〜1.0) |
-| `max_age_seconds` | この秒数、見えない人は、追跡をやめる |
+- 動き検知ありの15.1時間は、**ほとんどが「誰も映らない待機」の時間**です。CPU 約2.1%は、その条件の数字です。AIの検出が動いている場面は、最初の約2.5時間に数回と、終わりの数分だけでした。検出が動き続けるときの様子は、1行目の測定(CPU 約69%、メモリは増えず)で確認しています。
+- 検出が動いた直後も、メモリは、約67〜77MBから、約46MBに戻りました。
+- **確認中の点:** テストの終わり(侵入と通知があった直後)に、ハンドル数が621から687へ、一時的に上がっていました。通知の送信(通信)による一時的なものと考えていますが、**元に戻ることの確認は、まだ行っていません。**
+- 記録・グラフ作成には、`tools/` のスクリプトを使いました(`python tools/monitor_resources.py`)。
 
-追跡のテスト: `tracker_tests.exe`
+## テスト
 
-**限界:** 枠の重なりだけで追うので、人が交差したり、重なったりすると、番号が入れ替わることがあります。検出が1秒に2回ほどと少ないため、速く動く人は、別の人として扱われることもあります。
+OpenCV・外部ライブラリなしで動く、簡単なテストがあります。
 
-## 動き検知(CPUの節約)
-
-AIの検出は重いので、**動きがないときは休ませます**。画面を小さくして、ゆっくり更新する背景と比べる、とても軽い処理で、動きを調べます。
-
-- 動きがあった、または人が見えている間は、AIの検出を動かします。
-- 動きと人がなくなってから `hold_seconds` 秒たったら、検出を休止します。
-- 画面の下に、検出の状態が `[ON]` / `[IDLE]` で出ます。
-
-| 項目(`motion`) | 意味 |
-|---|---|
-| `enabled` | `false` にすると、動き検知を使わず、常にAIの検出を動かす |
-| `pixel_threshold` | 明るさが、これ以上変わった画素を「変化」とみなす(1〜255)。小さいほど敏感 |
-| `min_changed_ratio` | 変化した画素が、画面のこの割合以上なら「動き」(0.0〜1.0)。小さいほど敏感 |
-| `hold_seconds` | 動き・人がなくなってから、この秒数は検出を続ける |
-
-動き検知のテスト: `motion_tests.exe`
-
-### 効果の測定(CPU使用率、約3.4時間の連続稼働)
-
-| 設定 | CPU使用率(平均) |
-|---|---|
-| 動き検知なし(常にAIの検出を動かす) | 約 69 % |
-| 動き検知あり | (測定後に記入) |
-
-## 映像入力(config.json の camera.source)
-
-| 書き方 | 意味 |
-|---|---|
-| `"0"` | PCのカメラ(0番)。2台目以降は `"1"`, `"2"` |
-| `"C:/dev/test.mp4"` | 動画ファイル(最後まで再生すると「切断」扱いになり、再接続のテストになる) |
-| `"rtsp://..."` | ネットワークカメラ(今後対応) |
-
-- 映像ウィンドウで `q` か `Esc` を押すと終了します。
-- 初回のビルドは、OpenCVのビルドで長く(数十分)かかります。
-
-## モデルの用意(人の検出)
-
-モデルのファイル(`models/yolo11n.onnx`)は、公開リポジトリには含めていません。次の方法で作ります。
-
-```bat
-pip install ultralytics
-yolo export model=yolo11n.pt format=onnx imgsz=640
+```powershell
+build_cli\Release\zone_tests.exe          # 点が多角形の内側か、滞留時間の判定
+build_cli\Release\tracker_tests.exe       # 追跡(ID)、人ごとの滞留時間
+build_cli\Release\motion_tests.exe        # 動き検知、検出を休ませる判断
+build_cli\Release\notifier_tests.exe      # 連発防止、通知の再送、安全な停止
+build_cli\Release\event_store_tests.exe   # SQLiteへの記録(SQLインジェクションの試しを含む)
+build_cli\Release\heartbeat_tests.exe     # 生存の合図
+python dashboard/test_db.py               # 管理画面のデータ読み取り
+python tools/test_plot.py                 # 測定結果の集計・グラフ
 ```
 
-できた `yolo11n.onnx` を `models/` に置いてください。
-
-> ライセンスの注意: YOLO11(Ultralytics)は AGPL-3.0 です。個人の学習・ポートフォリオ用途で使っています。
-> 商品として配布する場合は、商用ライセンスの購入か、別のモデルへの差し替えが必要です。
-> 検出部分は `IDetector` という共通の形にしてあり、別のモデルに差し替えられる作りです。
+たとえば `tracker_tests` には、「Aさんが1秒、続けてBさんが1秒、エリアを横切る」場面があります。人ごとに数えない方式は、これを「2秒いた」として侵入と誤判定し、人ごとに数える方式は、侵入と判定しません。
 
 ## フォルダ構成
 
@@ -239,15 +209,48 @@ yolo export model=yolo11n.pt format=onnx imgsz=640
 camera-guard/
 ├─ CMakeLists.txt
 ├─ vcpkg.json
-├─ config/        設定ファイル
+├─ config/config.example.json     設定の例(config.json は、公開しない)
 ├─ src/
 │  ├─ main.cpp
-│  ├─ common/     設定・ログ(第1週)
-│  ├─ capture/    RTSP取得・再接続(第2週)
-│  ├─ detector/   推論(第3〜4週)
-│  ├─ tracker/    簡易トラッキング(第6週)
-│  ├─ zone/       エリア・滞留判定(第5〜6週)
-│  └─ notifier/   通知・スナップショット(第7〜8週)
-├─ tests/
-└─ dashboard/     Python/Streamlit(第9〜10週)
+│  ├─ common/       設定・ログ・時刻・生存の合図
+│  ├─ capture/      映像取得(自動再接続)
+│  ├─ detector/     人の検出、動き検知、検出を休ませる判断
+│  ├─ tracker/      追跡(ID付与)
+│  ├─ zone/         エリア判定、滞留時間(人ごと)
+│  ├─ notifier/     画像の保存、Discord通知、連発防止
+│  └─ storage/      イベント履歴(SQLite)
+├─ tests/           単体テスト
+├─ dashboard/       管理画面(Python / Streamlit)
+├─ scripts/         見守りスクリプト(PowerShell)
+├─ tools/           長時間稼働の記録・グラフ
+└─ docs/            READMEに載せる画像
 ```
+
+## 限界と、今後の課題
+
+- **カメラは、PCのカメラか動画ファイルだけです。** ネットワークカメラ(RTSP)には、まだ対応していません。
+- **追跡は簡単な方式(枠の重なり)です。** 人が交差したり、重なったりすると、IDが入れ替わることがあります。検出が1秒に2回ほどなので、速く動く人は、別の人として扱われることもあります。
+- **動き検知は、カーテンの揺れや照明の変化にも反応します。** 感度は、設定で調整できます。
+- **検出の精度は、保証できません。** 入力サイズを小さくしているので、遠くの人は検出しにくくなります。見逃しや誤報があります。防犯を保証するものではありません。
+- Windows専用です。管理画面には、認証がありません(自分のPCの中だけで使う前提です)。
+- 今後:RTSP対応、検出エンジンの高速化(ONNX Runtime、OpenVINO)、単体テストのGoogleTestへの移行。
+
+## プライバシーについて
+
+人が映る映像と画像を扱います。
+
+- 顔認識など、個人を特定する機能はありません。
+- 侵入時の画像(`snapshots/`)と、履歴(`data/`)は、**公開しません**(`.gitignore` で除外)。
+- 通知を使うと、**人が映った画像が、Discordのサーバーに送られます。** 自分だけが見られるチャンネルを使ってください。
+- 他人が映る場所には、カメラを向けないでください。人が映る映像を、業務などで使うときは、法律や、掲示などの手続きを、専門家に確認してください。
+
+## AIの利用について
+
+このプロジェクトの**コードの大部分は、AIアシスタント(Claude)が書いたものを、もとにしています。**
+要件の決定(何を作るか、顔認識はしない、通知の方法など)、環境構築とデバッグ、実機での動作確認、測定、公開前の確認は、私が行いました。コードの内容は、完成後に、1ファイルずつ読み解いて、自分の言葉で説明できるように、学習を進めています。
+
+## ライセンス
+
+- 検出モデルの YOLO11(Ultralytics)は **AGPL-3.0** です。このリポジトリには、モデルのファイルを含めていません。個人の学習・ポートフォリオとして使っています。**商品として配布・販売する場合は、商用ライセンスの契約か、別のモデルへの差し替えが必要です。** 検出部分は `IDetector` という共通の形にしてあり、差し替えられる作りです。
+- このリポジトリの自分のコードのライセンス: **(公開前に決めて、`LICENSE` ファイルを置く)**
+- 依存ライブラリ(OpenCV、spdlog、nlohmann/json、libcurl、SQLite、Streamlitなど)は、それぞれのライセンスに従います。

@@ -175,6 +175,13 @@ def summarize(rows: list) -> dict:
         # 目安: 増加が5%未満で、傾きが2MB/時間未満なら「安定」。それ以外は「増加傾向あり」
         stable = growth_pct < 5.0 and s["rss_slope_mb_per_h"] < 2.0
         s["verdict"] = "stable" if stable else "growing"
+        # ハンドル数も、メモリと同じ見方にする(最初と最後の1点ずつは、起動直後・終了直前の動きに引っ張られるため)
+        hs_steady = [r["handles"] for r in steady if r["handles"] is not None]
+        if len(hs_steady) >= 6:
+            kh = max(1, len(hs_steady) // 10)
+            s["handles_early"] = statistics.median(hs_steady[:kh])
+            s["handles_late"] = statistics.median(hs_steady[-kh:])
+            s["handles_max"] = max(hs_steady)
     else:
         s["verdict"] = "not_enough"
     return s
@@ -202,7 +209,9 @@ def summary_markdown(s: dict) -> str:
                          f"({s['rss_growth_pct']:+.1f}%、{s['rss_slope_mb_per_h']:+.2f} MB/時間) |")
         lines.append(f"| CPU使用率(全体に対する%) | 平均 {_fmt(s['cpu_mean'])}% / 最大 {_fmt(s['cpu_max'])}% |")
         lines.append(f"| スレッド数 | {_fmt(s['threads_min'], 0)} 〜 {_fmt(s['threads_max'], 0)} |")
-        if s["handles_first"] is not None:
+        if s.get("handles_early") is not None:
+            lines.append(f"| ハンドル数(起動{WARMUP_MINUTES}分後〜、前半 → 後半、最大) | {s['handles_early']:.0f} → {s['handles_late']:.0f}(最大 {s['handles_max']:.0f}) |")
+        elif s["handles_first"] is not None:
             lines.append(f"| ハンドル数(最初 → 最後) | {s['handles_first']:.0f} → {s['handles_last']:.0f} |")
     return "\n".join(lines) + "\n"
 
