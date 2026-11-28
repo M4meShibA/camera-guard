@@ -61,7 +61,7 @@ Windows 10 / 11(カメラ入力にDirectShow、見守りにPowerShellを使っ�
 ### 1. ビルド
 
 ```powershell
-git clone https://github.com/<ユーザー名>/camera-guard
+git clone https://github.com/M4meShibA/camera-guard
 cd camera-guard
 cmake -B build_cli -S . -DCMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake
 cmake --build build_cli --config Release
@@ -157,7 +157,7 @@ streamlit run dashboard/app.py --server.address localhost
 
 ## 測定結果
 
-測定したPC:12th Gen Intel Core i7-1255U(メモリ: **(15,7㎇)**)、CPUのみ(GPUなし)
+測定したPC:12th Gen Intel Core i7-1255U(メモリ: **15.7GB**)、CPUのみ(GPUなし)
 
 ### AIの検出1回にかかる時間
 
@@ -252,5 +252,5 @@ camera-guard/
 ## ライセンス
 
 - 検出モデルの YOLO11(Ultralytics)は **AGPL-3.0** です。このリポジトリには、モデルのファイルを含めていません。個人の学習・ポートフォリオとして使っています。**商品として配布・販売する場合は、商用ライセンスの契約か、別のモデルへの差し替えが必要です。** 検出部分は `IDetector` という共通の形にしてあり、差し替えられる作りです。
-- このリポジトリの自分のコードのライセンス: **(公開前に決めて、`LICENSE` ファイルを置く)**
+- このリポジトリの自分のコード: **MITライセンス**です(`LICENSE` を参照)。ただし、検出モデルの YOLO11 や、依存ライブラリには、それぞれのライセンスが適用されます。
 - 依存ライブラリ(OpenCV、spdlog、nlohmann/json、libcurl、SQLite、Streamlitなど)は、それぞれのライセンスに従います。
