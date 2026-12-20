@@ -45,7 +45,7 @@ PerTrackIntrusion::Update PerTrackIntrusion::update(const std::vector<Observatio
 
         // 4. その人の滞留時間が、基準に達したら、侵入(1人につき1回だけ)
         const double dwell = now_seconds - e.in_zone_since;
-        if (!e.intruded && dwell >= dwell_seconds_) {
+        if (!e.intruded && seen_in_zone.count(id) && dwell >= dwell_seconds_) {
             e.intruded = true;
             result.newly_intruding.push_back(id);
         }

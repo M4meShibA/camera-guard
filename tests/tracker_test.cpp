@@ -198,6 +198,20 @@ static void test_unobserved_person_is_released_and_cleaned_up() {
     CHECK(u.people_in_zone.empty());
 }
 
+// 1秒で通り過ぎた人は、侵入にしない。
+// 見えなくなったあとの猶予(1.5秒)の間に、2秒に達しても、侵入と判定しないことを確かめる。
+static void test_short_pass_is_not_intrusion() {
+    PerTrackIntrusion p(2.0, 1.5);
+    step(p, {{1, true}}, {1}, 0.0);
+    step(p, {{1, true}}, {1}, 1.0);                     // エリア内で見えたのは、ここまで(1秒)
+    auto u = step(p, {}, {1}, 2.0);                     // もう見えない。猶予の間に、2秒に達する
+    CHECK(u.newly_intruding.empty());
+    CHECK(u.state == State::Present);
+    u = step(p, {}, {1}, 2.5);                          // 1.5秒見えない: 出たとみなす
+    CHECK(u.newly_intruding.empty());
+    CHECK(u.state == State::Idle);
+}
+
 int main() {
     test_iou();
     test_id_is_kept_while_moving();
@@ -211,6 +225,7 @@ int main() {
     test_second_person_intrudes_separately();
     test_flicker_and_release();
     test_unobserved_person_is_released_and_cleaned_up();
+    test_short_pass_is_not_intrusion();
     if (g_failed == 0) std::printf("ALL TESTS PASSED\n");
     return g_failed == 0 ? 0 : 1;
 }
