@@ -7,6 +7,14 @@
 #include <spdlog/spdlog.h>
 
 namespace cg {
+namespace {
+
+std::int64_t steady_ms() {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+               std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+}  // namespace
 
 DetectionWorker::DetectionWorker(std::unique_ptr<IDetector> detector)
     : detector_(std::move(detector)) {}
@@ -46,6 +54,11 @@ DetectionWorker::Result DetectionWorker::get_result() const {
     return result_;
 }
 
+double DetectionWorker::busy_seconds() const {
+    const std::int64_t since = busy_since_ms_.load();
+    return since < 0 ? 0.0 : static_cast<double>(steady_ms() - since) / 1000.0;
+}
+
 void DetectionWorker::clear_result() {
     std::lock_guard<std::mutex> lock(result_mutex_);
     result_.detections.clear();
@@ -68,12 +81,16 @@ void DetectionWorker::run() {
 
         // 2. 検出する(ここが重い。ロックは持たない=この間も、表示は止まらない)
         std::vector<Detection> detections;
+        bool failed = false;
+        busy_since_ms_ = steady_ms();
         const auto t0 = std::chrono::steady_clock::now();
         try {
             detections = detector_->detect(frame);
         } catch (const std::exception& e) {
+            failed = true;
             spdlog::warn("検出に失敗しました: {}", e.what());
         }
+        busy_since_ms_ = -1;
         const double ms =
             std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
 
@@ -84,6 +101,7 @@ void DetectionWorker::run() {
             result_.frame_id = frame_id;
             result_.infer_ms = ms;
             ++result_.processed_count;
+            result_.consecutive_failures = failed ? result_.consecutive_failures + 1 : 0;
         }
     }
 }

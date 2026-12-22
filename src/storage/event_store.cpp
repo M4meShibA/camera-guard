@@ -16,7 +16,7 @@ constexpr const char* kSchema = R"SQL(
 CREATE TABLE IF NOT EXISTS events (
     id            INTEGER PRIMARY KEY AUTOINCREMENT,
     occurred_at   TEXT    NOT NULL,            -- 発生時刻(パソコンの時刻) 'YYYY-MM-DD HH:MM:SS'
-    kind          TEXT    NOT NULL,            -- started / stopped / intrusion / camera_lost / camera_restored
+    kind          TEXT    NOT NULL,            -- started / stopped / intrusion / camera_* / detector_*
     dwell_seconds REAL,                        -- 侵入のとき、エリア内にいた秒数
     snapshot_path TEXT,                        -- 保存した画像のパス
     notified      INTEGER NOT NULL DEFAULT 0,  -- 通知を依頼したか(1/0)

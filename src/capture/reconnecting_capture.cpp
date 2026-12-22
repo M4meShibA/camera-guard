@@ -17,6 +17,11 @@ bool is_camera_index(const std::string& s) {
            });
 }
 
+std::int64_t steady_ms() {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+               std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
 }  // namespace
 
 ReconnectingCapture::ReconnectingCapture(std::string source, int reconnect_interval_ms)
@@ -27,6 +32,7 @@ ReconnectingCapture::~ReconnectingCapture() { stop(); }
 void ReconnectingCapture::start() {
     if (worker_.joinable()) return;  // すでに動いている
     stop_ = false;
+    touch();
     worker_ = std::thread(&ReconnectingCapture::run, this);
 }
 
@@ -37,6 +43,12 @@ void ReconnectingCapture::stop() {
     }
     wait_cv_.notify_all();  // 待機中のスレッドをすぐ起こす
     if (worker_.joinable()) worker_.join();
+}
+
+void ReconnectingCapture::touch() { last_activity_ms_ = steady_ms(); }
+
+double ReconnectingCapture::idle_seconds() const {
+    return static_cast<double>(steady_ms() - last_activity_ms_.load()) / 1000.0;
 }
 
 bool ReconnectingCapture::get_latest(cv::Mat& out, std::uint64_t& frame_id) const {
@@ -68,6 +80,7 @@ void ReconnectingCapture::run() {
     cv::VideoCapture cap;
 
     while (!stop_) {
+        touch();
         // 1. 開いていなければ、開く(失敗したら少し待って再試行)
         if (!cap.isOpened()) {
             bool opened = false;
@@ -81,6 +94,7 @@ void ReconnectingCapture::run() {
                 if (wait_or_stop(reconnect_interval_ms_)) break;
                 continue;
             }
+            touch();
             connected_ = true;
             spdlog::info("映像入力に接続しました");
         }

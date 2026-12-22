@@ -152,6 +152,9 @@ streamlit run dashboard/app.py --server.address localhost
 | 起動に失敗(終了コード10。設定やモデルの問題) | 再起動しても直らないので、見守りも終わる |
 | クラッシュ、強制終了など | 5秒待って起動し直す。続けて落ちるときは、待ち時間を2倍ずつ増やす(最大120秒) |
 | 落ちずに固まった | 生存の合図が60秒止まったら、強制終了して起動し直す |
+| 映像取得が固まった、AIの検出が続けて失敗する | 本体が生存の合図を止めるので、上と同じく起動し直す |
+
+カメラの映像が10秒届かないときと、AIの検出が続けて失敗したときは、Discordにも通知します。
 
 24時間動かすときは、電源の設定で**スリープを無効**にし、Windows Updateの自動再起動の時間を外してください。ログオン時に自動で始める登録(任意)は、`scripts/install_task.ps1` です。
 
@@ -193,6 +196,8 @@ OpenCV・外部ライブラリなしで動く、簡単なテストがありま�
 ```powershell
 build_cli\Release\zone_tests.exe          # 点が多角形の内側か、滞留時間の判定
 build_cli\Release\tracker_tests.exe       # 追跡(ID)、人ごとの滞留時間
+build_cli\Release\monitor_tests.exe       # 検出の間隔が長いときの、侵入の判定
+build_cli\Release\health_tests.exe        # カメラ・検出の異常に気づく判断
 build_cli\Release\motion_tests.exe        # 動き検知、検出を休ませる判断
 build_cli\Release\notifier_tests.exe      # 連発防止、通知の再送、安全な停止
 build_cli\Release\event_store_tests.exe   # SQLiteへの記録(SQLインジェクションの試しを含む)

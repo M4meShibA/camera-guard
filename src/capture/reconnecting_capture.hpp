@@ -29,10 +29,13 @@ public:
     bool get_latest(cv::Mat& out, std::uint64_t& frame_id) const;
 
     bool connected() const { return connected_.load(); }
+    // 取得スレッドが、最後に進んでからの秒数。カメラの読み取りが戻ってこないと、増え続ける
+    double idle_seconds() const;
     std::uint64_t reconnect_count() const { return reconnect_count_.load(); }
 
 private:
     void run();                          // 別スレッドで動く本体
+    void touch();                        // 「進んだ」時刻を記録する
     bool open(cv::VideoCapture& cap) const;
     bool wait_or_stop(int ms);           // ms待つ。待っている間に stop されたら true
 
@@ -43,6 +46,7 @@ private:
     std::atomic<bool> stop_{false};
     std::atomic<bool> connected_{false};
     std::atomic<std::uint64_t> reconnect_count_{0};
+    std::atomic<std::int64_t> last_activity_ms_{0};
 
     mutable std::mutex frame_mutex_;  // latest_ と frame_id_ を守る
     cv::Mat latest_;

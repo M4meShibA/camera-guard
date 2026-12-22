@@ -60,6 +60,15 @@ with tempfile.TemporaryDirectory() as tmp:
     conn.close()
     check(db.camera_status(path) == "ok", "camera restored")
 
+    # 起動しただけ・停止したあとは、「つながっている」と表示しない
+    for kind, expected in (("stopped", "stopped"), ("started", "unknown"), ("camera_connected", "ok"),
+                           ("detector_failed", "ok")):
+        conn = sqlite3.connect(path)
+        conn.execute("INSERT INTO events (occurred_at, kind) VALUES ('2026-11-26 11:10:00', ?)", (kind,))
+        conn.commit()
+        conn.close()
+        check(db.camera_status(path) == expected, f"after {kind} -> {expected}")
+
     # 読み取り専用であること: 書き込もうとすると失敗する
     conn = db._connect(path)
     try:
@@ -68,7 +77,7 @@ with tempfile.TemporaryDirectory() as tmp:
     except sqlite3.OperationalError:
         pass
     conn.close()
-    check(len(db.fetch_events(path)) == 6, "nothing deleted")
+    check(len(db.fetch_events(path)) == 10, "nothing deleted")
 
 print("ALL TESTS PASSED" if failed == 0 else f"{failed} FAILED")
 sys.exit(0 if failed == 0 else 1)

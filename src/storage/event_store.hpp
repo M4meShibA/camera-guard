@@ -9,7 +9,7 @@ namespace cg {
 
 // 履歴に残す出来事1件
 struct Event {
-    std::string kind;           // started / stopped / intrusion / camera_lost / camera_restored
+    std::string kind;           // started / stopped / intrusion / camera_* / detector_*
     double dwell_seconds = 0.0;  // 侵入のとき、エリア内にいた秒数
     std::string snapshot_path;  // 保存した画像のパス(なければ空)
     bool notified = false;      // 通知を依頼したか(連発防止で見送ったときは false)

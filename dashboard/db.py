@@ -13,8 +13,11 @@ KIND_LABELS = {
     "started": "起動",
     "stopped": "停止",
     "intrusion": "侵入を検知",
+    "camera_connected": "カメラに接続",
     "camera_lost": "カメラが切断",
     "camera_restored": "カメラが復帰",
+    "detector_failed": "AIの検出が故障",
+    "detector_restored": "AIの検出が復帰",
 }
 
 
@@ -72,16 +75,21 @@ def count_today(db_path: str, kind: str = "intrusion", now: Optional[datetime] =
 
 
 def camera_status(db_path: str) -> str:
-    """直近のカメラの状態: 'ok'(つながっている) / 'lost'(切断中) / 'unknown'(記録なし)。"""
+    """直近のカメラの状態: 'ok' / 'lost'(切断中) / 'stopped'(本体が停止) / 'unknown'(まだ接続の記録がない)。
+
+    'started' は、本体が起動しただけで、カメラにつながったとは限らないので、'ok' にしない。
+    """
     conn = _connect(db_path)
     if conn is None:
         return "unknown"
     try:
         row = conn.execute(
-            "SELECT kind FROM events WHERE kind IN ('started', 'camera_lost', 'camera_restored') "
+            "SELECT kind FROM events WHERE kind IN "
+            "('started', 'stopped', 'camera_connected', 'camera_lost', 'camera_restored') "
             "ORDER BY id DESC LIMIT 1").fetchone()
     finally:
         conn.close()
     if row is None:
         return "unknown"
-    return "lost" if row["kind"] == "camera_lost" else "ok"
+    return {"camera_connected": "ok", "camera_restored": "ok",
+            "camera_lost": "lost", "stopped": "stopped"}.get(row["kind"], "unknown")

@@ -26,6 +26,7 @@ public:
         std::uint64_t frame_id = 0;         // この結果が、どのフレームのものか
         double infer_ms = 0.0;              // 1回の検出にかかった時間
         std::uint64_t processed_count = 0;  // これまでに検出を終えた回数
+        std::uint64_t consecutive_failures = 0;  // 続けて失敗した回数(成功すると0に戻る)
     };
 
     explicit DetectionWorker(std::unique_ptr<IDetector> detector);
@@ -43,6 +44,9 @@ public:
     // 最新の検出結果を取得する
     Result get_result() const;
 
+    // いま行っている検出が始まってからの秒数(検出していなければ0)
+    double busy_seconds() const;
+
     // 検出結果を空にする(映像が切れたときに使う)
     void clear_result();
 
@@ -58,6 +62,8 @@ private:
     cv::Mat pending_;
     std::uint64_t pending_id_ = 0;
     bool has_pending_ = false;
+
+    std::atomic<std::int64_t> busy_since_ms_{-1};  // 検出を始めた時刻(検出していなければ -1)
 
     mutable std::mutex result_mutex_;  // 検出結果を守る
     Result result_;

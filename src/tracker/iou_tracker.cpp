@@ -34,12 +34,7 @@ std::vector<int> IouTracker::alive_ids() const {
 }
 
 const std::vector<Track>& IouTracker::update(const std::vector<TrackBox>& detections, double now_seconds) {
-    // 1. 長く見えていない人を、追跡から外す
-    tracks_.erase(std::remove_if(tracks_.begin(), tracks_.end(),
-                                 [&](const Track& t) { return now_seconds - t.last_seen > max_age_seconds_; }),
-                  tracks_.end());
-
-    // 2. すべての組み合わせの重なり具合を調べる(しきい値以上のものだけ残す)
+    // 1. すべての組み合わせの重なり具合を調べる(しきい値以上のものだけ残す)
     struct Pair {
         double score;
         std::size_t det;
@@ -52,7 +47,7 @@ const std::vector<Track>& IouTracker::update(const std::vector<TrackBox>& detect
             if (score >= iou_threshold_ && score > 0.0) pairs.push_back({score, d, t});
         }
     }
-    // 3. 重なりが大きい順に、結びつける(同点のときは、番号が小さい人・先の検出を優先して、結果を一定にする)
+    // 2. 重なりが大きい順に、結びつける(同点のときは、番号が小さい人・先の検出を優先して、結果を一定にする)
     std::sort(pairs.begin(), pairs.end(), [&](const Pair& a, const Pair& b) {
         if (a.score != b.score) return a.score > b.score;
         if (tracks_[a.track].id != tracks_[b.track].id) return tracks_[a.track].id < tracks_[b.track].id;
@@ -68,6 +63,12 @@ const std::vector<Track>& IouTracker::update(const std::vector<TrackBox>& detect
         tracks_[p.track].box = detections[p.det];
         tracks_[p.track].last_seen = now_seconds;
     }
+
+    // 3. 今回も見えず、長く見えていない人を、追跡から外す
+    //    (結びつける前に外すと、検出の間隔が max_age_seconds より長いPCで、毎回新しい人になってしまう)
+    tracks_.erase(std::remove_if(tracks_.begin(), tracks_.end(),
+                                 [&](const Track& t) { return now_seconds - t.last_seen > max_age_seconds_; }),
+                  tracks_.end());
 
     // 4. 結びつかなかった検出は、新しい人として、番号を付ける
     for (std::size_t d = 0; d < detections.size(); ++d) {
