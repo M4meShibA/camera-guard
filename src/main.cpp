@@ -176,9 +176,10 @@ int main(int argc, char** argv) {
     auto record = [&store](const cg::Event& event) {
         if (store) store->insert(event, std::time(nullptr));
     };
-    auto record_kind = [&record](const char* kind) {
+    auto record_kind = [&record](const char* kind, const char* detail = "") {
         cg::Event event;
         event.kind = kind;
+        event.detail = detail;
         record(event);
     };
     record_kind("started");
@@ -207,7 +208,10 @@ int main(int argc, char** argv) {
         std::uint64_t id = 0;
         // 読み取りが固まったときは、つながっていても「切断」とみなす(最後の画像を、今の映像として扱わない)
         const double capture_idle = capture.idle_seconds();
-        const bool camera_ok = cg::camera_ok(capture.connected(), capture_idle);
+        const double dark_seconds = capture.dark_seconds();
+        const bool connected = capture.connected();
+        const bool camera_ok = cg::camera_ok(connected, capture_idle, dark_seconds);
+        const char* camera_problem = dark_seconds > 0.0 ? "映像が真っ黒" : "映像が届かない";
         const bool have_frame = capture.get_latest(frame, id) && camera_ok;
         const double loop_sec = std::chrono::duration<double>(std::chrono::steady_clock::now() - program_start).count();
 
@@ -217,15 +221,17 @@ int main(int argc, char** argv) {
                 record_kind(ever_connected ? "camera_restored" : "camera_connected");
                 ever_connected = true;
             } else {
-                record_kind("camera_lost");
+                record_kind("camera_lost", camera_problem);
             }
             prev_camera_ok = camera_ok;
         }
-        const auto camera_change = camera_alert.update(camera_ok, loop_sec);
+        const auto camera_change = camera_alert.update(cg::camera_feed_good(connected, capture_idle, dark_seconds), loop_sec);
         if (camera_change == cg::OutageAlert::Change::Lost) {
-            spdlog::error("カメラの映像が届いていません。監視できていません");
-            if (!ever_connected) record_kind("camera_lost");  // 起動してから、一度もつながっていない
-            notify_text("【カメラ異常】映像が届いていません。監視できていません");
+            spdlog::error("カメラの異常({})。監視できていません", camera_problem);
+            if (!ever_connected) record_kind("camera_lost", camera_problem);  // 起動してから、一度もつながっていない
+            notify_text(dark_seconds > 0.0
+                            ? "【カメラ異常】映像が真っ黒です。監視できていません\n(カメラの不調、レンズがふさがれた、部屋が真っ暗など)"
+                            : "【カメラ異常】映像が届いていません。監視できていません");
         } else if (camera_change == cg::OutageAlert::Change::Restored) {
             notify_text("【復帰】カメラの映像が戻りました");
         }
@@ -406,7 +412,7 @@ int main(int argc, char** argv) {
         }
 
         if (!camera_ok) {
-            cv::putText(view, "NO SIGNAL / RECONNECTING", cv::Point(20, 40),
+            cv::putText(view, dark_seconds > 0.0 ? "NO IMAGE (DARK)" : "NO SIGNAL / RECONNECTING", cv::Point(20, 40),
                         cv::FONT_HERSHEY_SIMPLEX, 0.8, cv::Scalar(0, 0, 255), 2);
         }
         char status[192];

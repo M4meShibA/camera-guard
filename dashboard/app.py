@@ -42,7 +42,7 @@ def render() -> None:
     col1, col2, col3 = st.columns(3)
     col1.metric("今日の侵入", db.count_today(db_path, "intrusion"))
     col2.metric("これまでの侵入", db.count_events(db_path, "intrusion"))
-    col3.metric("カメラ", {"ok": "つながっている", "lost": "切断中", "stopped": "本体が停止中", "unknown": "未接続・不明"}[status])
+    col3.metric("カメラ", {"ok": "つながっている", "lost": "映像なし", "stopped": "本体が停止中", "unknown": "未接続・不明"}[status])
 
     # ---- 履歴の表 ----
     events = db.fetch_events(db_path, int(limit), None if kind_choice == "すべて" else kind_choice)

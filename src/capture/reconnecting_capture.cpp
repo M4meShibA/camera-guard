@@ -5,7 +5,10 @@
 #include <chrono>
 #include <utility>
 
+#include <opencv2/imgproc.hpp>
 #include <spdlog/spdlog.h>
+
+#include "common/health.hpp"
 
 namespace cg {
 namespace {
@@ -20,6 +23,14 @@ bool is_camera_index(const std::string& s) {
 std::int64_t steady_ms() {
     return std::chrono::duration_cast<std::chrono::milliseconds>(
                std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+// 映像の、真っ黒ではない画素の割合。小さく間引いてから調べるので、とても軽い
+double bright_ratio(const cv::Mat& frame) {
+    cv::Mat small;
+    cv::resize(frame, small, cv::Size(160, 90), 0, 0, cv::INTER_NEAREST);
+    if (small.channels() == 3) cv::cvtColor(small, small, cv::COLOR_BGR2GRAY);
+    return bright_pixel_ratio(small.data, small.total());
 }
 
 }  // namespace
@@ -78,6 +89,7 @@ bool ReconnectingCapture::open(cv::VideoCapture& cap) const {
 
 void ReconnectingCapture::run() {
     cv::VideoCapture cap;
+    DarkMonitor dark;
 
     while (!stop_) {
         touch();
@@ -111,6 +123,8 @@ void ReconnectingCapture::run() {
         // 3. 読めなかったら「切断」とみなして、閉じて再接続へ
         if (!ok) {
             connected_ = false;
+            dark.reset();
+            dark_seconds_ = 0.0;
             cap.release();
             ++reconnect_count_;
             {
@@ -123,7 +137,20 @@ void ReconnectingCapture::run() {
             continue;
         }
 
-        // 4. 最新のフレームとして保存する
+        // 4. 真っ黒な映像が続いたら、カメラの不調かもしれないので、開き直す(黒い時間は、数え続ける)
+        const double now = static_cast<double>(steady_ms()) / 1000.0;
+        dark.update(bright_ratio(frame), now);
+        dark_seconds_ = dark.dark_seconds(now);
+        if (dark.should_reopen(now)) {
+            spdlog::warn("真っ黒な映像が{:.0f}秒続いています。カメラを開き直します", dark.dark_seconds(now));
+            connected_ = false;
+            cap.release();
+            ++reconnect_count_;
+            if (wait_or_stop(1000)) break;  // カメラが完全に閉じるまで、少し待つ
+            continue;
+        }
+
+        // 5. 最新のフレームとして保存する
         {
             std::lock_guard<std::mutex> lock(frame_mutex_);
             latest_ = std::move(frame);

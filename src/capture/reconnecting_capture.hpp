@@ -31,6 +31,8 @@ public:
     bool connected() const { return connected_.load(); }
     // 取得スレッドが、最後に進んでからの秒数。カメラの読み取りが戻ってこないと、増え続ける
     double idle_seconds() const;
+    // 真っ黒な映像が続いている秒数(黒くなければ0)
+    double dark_seconds() const { return dark_seconds_.load(); }
     std::uint64_t reconnect_count() const { return reconnect_count_.load(); }
 
 private:
@@ -47,6 +49,7 @@ private:
     std::atomic<bool> connected_{false};
     std::atomic<std::uint64_t> reconnect_count_{0};
     std::atomic<std::int64_t> last_activity_ms_{0};
+    std::atomic<double> dark_seconds_{0.0};
 
     mutable std::mutex frame_mutex_;  // latest_ と frame_id_ を守る
     cv::Mat latest_;
