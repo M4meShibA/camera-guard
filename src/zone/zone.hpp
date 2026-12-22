@@ -10,6 +10,11 @@ namespace cg {
 // 座標は、画面の幅・高さを1.0としたとき(0.0〜1.0)の値を使う。
 bool point_in_polygon(const std::vector<Point>& polygon, const Point& p);
 
+// 人の枠(ピクセル)から、足元(下辺の中央)の位置を、画面の幅・高さを1.0とした座標で返す。
+// 足が画面の下に切れている人は、下辺がちょうど1.0になる。そのままだと、エリアを下端まで広げても
+// 「線の上 = 外側」と判定されるので、ほんの少しだけ画面の内側に寄せる。
+Point foot_point(double box_x, double box_y, double box_w, double box_h, double frame_w, double frame_h);
+
 // 「エリア内に人が、一定時間いたら、侵入」を判定する状態機械。
 //
 //   Idle(誰もいない) --人が入った--> Present(いる。時間を数える)

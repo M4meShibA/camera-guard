@@ -299,8 +299,7 @@ int main(int argc, char** argv) {
             for (std::size_t i = 0; i < result.detections.size(); ++i) {
                 const cv::Rect& b = result.detections[i].box;
                 // 画面の幅・高さを1.0とした座標にして、設定ファイルのエリアと比べる
-                const cg::Point foot{(b.x + b.width / 2.0) / frame.cols,
-                                     static_cast<double>(b.y + b.height) / frame.rows};
+                const cg::Point foot = cg::foot_point(b.x, b.y, b.width, b.height, frame.cols, frame.rows);
                 in_zone[i] = cg::point_in_polygon(cfg.zone.points, foot);
                 if (in_zone[i]) ++people_in_zone;
             }

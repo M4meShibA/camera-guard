@@ -1,5 +1,7 @@
 #include "zone/zone.hpp"
 
+#include <algorithm>
+
 namespace cg {
 
 bool point_in_polygon(const std::vector<Point>& polygon, const Point& p) {
@@ -19,6 +21,11 @@ bool point_in_polygon(const std::vector<Point>& polygon, const Point& p) {
         }
     }
     return inside;
+}
+
+Point foot_point(double box_x, double box_y, double box_w, double box_h, double frame_w, double frame_h) {
+    constexpr double kInsideEdge = 1.0 - 1e-6;
+    return {(box_x + box_w / 2.0) / frame_w, std::min((box_y + box_h) / frame_h, kInsideEdge)};
 }
 
 IntrusionDetector::IntrusionDetector(double dwell_seconds, double release_seconds)

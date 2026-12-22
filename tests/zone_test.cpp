@@ -35,6 +35,19 @@ static void test_point_in_polygon() {
     CHECK(!cg::point_in_polygon({{0.0, 0.0}, {1.0, 1.0}}, {0.5, 0.5}));
 }
 
+// カメラに近くて、足が画面の下に切れている人(枠の下辺 = 画面の下端)
+static void test_foot_at_bottom_edge() {
+    const std::vector<Point> to_bottom = {{0.2, 0.3}, {0.8, 0.3}, {0.8, 1.0}, {0.2, 1.0}};
+    const std::vector<Point> to_90 = {{0.2, 0.3}, {0.8, 0.3}, {0.8, 0.9}, {0.2, 0.9}};
+    const Point cut_off = cg::foot_point(220, 100, 200, 380, 640, 480);
+    CHECK(cg::point_in_polygon(to_bottom, cut_off));    // エリアが下端まであれば、内側
+    CHECK(!cg::point_in_polygon(to_90, cut_off));       // 90%までなら、外側のまま
+    CHECK(!cg::point_in_polygon(to_bottom, cg::foot_point(0, 100, 100, 380, 640, 480)));  // 左の外
+
+    const Point normal = cg::foot_point(300, 100, 40, 140, 640, 480);  // 足が映っている人は、そのままの位置
+    CHECK(normal.x == 0.5 && normal.y == 0.5);
+}
+
 static void test_dwell_and_release() {
     IntrusionDetector d(2.0, 1.0);  // 2秒いたら侵入 / 1秒見えなければ解除
 
@@ -91,6 +104,7 @@ static void test_zero_dwell_is_immediate() {
 
 int main() {
     test_point_in_polygon();
+    test_foot_at_bottom_edge();
     test_dwell_and_release();
     test_flicker_is_tolerated();
     test_leave_and_reenter_restarts_timer();
