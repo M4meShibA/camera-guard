@@ -20,6 +20,7 @@ add_executable(camera_guard
     src/common/time_util.cpp
     src/common/heartbeat.cpp
     src/storage/event_store.cpp
+    src/storage/snapshot_cleaner.cpp
     src/capture/reconnecting_capture.cpp
     src/detector/yolo_dnn_detector.cpp
     src/detector/detection_worker.cpp
@@ -59,6 +60,11 @@ target_include_directories(event_store_tests PRIVATE src)
 target_link_libraries(event_store_tests PRIVATE spdlog::spdlog unofficial::sqlite3::sqlite3)
 add_test(NAME event_store_tests COMMAND event_store_tests)
 
+add_executable(snapshot_cleaner_tests tests/snapshot_cleaner_test.cpp src/storage/snapshot_cleaner.cpp)
+target_include_directories(snapshot_cleaner_tests PRIVATE src)
+target_link_libraries(snapshot_cleaner_tests PRIVATE spdlog::spdlog)
+add_test(NAME snapshot_cleaner_tests COMMAND snapshot_cleaner_tests)
+
 add_executable(tracker_tests tests/tracker_test.cpp src/tracker/iou_tracker.cpp src/zone/track_zone.cpp src/zone/zone.cpp)
 target_include_directories(tracker_tests PRIVATE src)
 add_test(NAME tracker_tests COMMAND tracker_tests)
@@ -80,7 +86,7 @@ target_include_directories(heartbeat_tests PRIVATE src)
 target_link_libraries(heartbeat_tests PRIVATE spdlog::spdlog)
 add_test(NAME heartbeat_tests COMMAND heartbeat_tests)
 
-foreach(target camera_guard zone_tests notifier_tests event_store_tests heartbeat_tests motion_tests tracker_tests monitor_tests health_tests)
+foreach(target camera_guard zone_tests notifier_tests event_store_tests heartbeat_tests motion_tests tracker_tests monitor_tests health_tests snapshot_cleaner_tests)
     if(MSVC)
         # /utf-8: ソース内の日本語を正しく扱う
         target_compile_options(${target} PRIVATE /W4 /utf-8)

@@ -42,6 +42,7 @@
 #include "notifier/notification_worker.hpp"
 #include "notifier/snapshot.hpp"
 #include "storage/event_store.hpp"
+#include "storage/snapshot_cleaner.hpp"
 #include "zone/intrusion_monitor.hpp"
 #include "zone/zone.hpp"
 
@@ -204,6 +205,13 @@ int main(int argc, char** argv) {
     double view_fps = 0.0;    // 映像が更新された回数/秒
     double detect_fps = 0.0;  // 検出が終わった回数/秒
 
+    // 古い侵入時の画像を、起動したときと、そのあと1日ごとに消す(人が映るので、残しすぎない)
+    constexpr double kCleanupIntervalSeconds = 24.0 * 60.0 * 60.0;
+    double next_cleanup = 0.0;
+    if (cfg.notify.snapshot_keep_days > 0) {
+        spdlog::info("侵入時の画像は、{}日たつと自動で消します", cfg.notify.snapshot_keep_days);
+    }
+
     while (!g_stop_requested) {
         std::uint64_t id = 0;
         // 読み取りが固まったときは、つながっていても「切断」とみなす(最後の画像を、今の映像として扱わない)
@@ -214,6 +222,11 @@ int main(int argc, char** argv) {
         const char* camera_problem = dark_seconds > 0.0 ? "映像が真っ黒" : "映像が届かない";
         const bool have_frame = capture.get_latest(frame, id) && camera_ok;
         const double loop_sec = std::chrono::duration<double>(std::chrono::steady_clock::now() - program_start).count();
+
+        if (loop_sec >= next_cleanup) {
+            next_cleanup = loop_sec + kCleanupIntervalSeconds;
+            cg::delete_old_snapshots(cfg.notify.snapshot_dir, cfg.notify.snapshot_keep_days, std::time(nullptr));
+        }
 
         // カメラがつながった/切れたことを、履歴に残す
         if (camera_ok != prev_camera_ok) {

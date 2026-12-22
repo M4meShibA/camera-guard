@@ -138,6 +138,7 @@ streamlit run dashboard/app.py
 | `notify` | `discord_webhook_url` | 空 | 通知先(秘密情報) |
 | | `cooldown_seconds` | 60 | 前回の通知から、この秒数は次の通知を送らない |
 | | `snapshot_dir` | `snapshots` | 侵入時の画像の保存先 |
+| | `snapshot_keep_days` | 30 | 撮影からこの日数より古い画像を、自動で消す(0なら消さない) |
 | `storage` | `db_path` | `data/camera_guard.db` | 履歴(SQLite)の保存先 |
 | `display` | `show_window` | true | false にすると、映像ウィンドウなしで動く(常時稼働向け) |
 | `watchdog` | `heartbeat_path` | `data/heartbeat.txt` | 生存の合図を書くファイル |
@@ -201,6 +202,7 @@ build_cli\Release\health_tests.exe        # カメラ・検出の異常に気づ
 build_cli\Release\motion_tests.exe        # 動き検知、検出を休ませる判断
 build_cli\Release\notifier_tests.exe      # 連発防止、通知の再送、安全な停止
 build_cli\Release\event_store_tests.exe   # SQLiteへの記録(SQLインジェクションの試しを含む)
+build_cli\Release\snapshot_cleaner_tests.exe  # 古い画像の自動削除
 build_cli\Release\heartbeat_tests.exe     # 生存の合図
 python dashboard/test_db.py               # 管理画面のデータ読み取り
 python tools/test_plot.py                 # 測定結果の集計・グラフ
@@ -246,6 +248,7 @@ camera-guard/
 
 - 顔認識など、個人を特定する機能はありません。
 - 侵入時の画像(`snapshots/`)と、履歴(`data/`)は、**公開しません**(`.gitignore` で除外)。
+- 侵入時の画像は、30日たつと自動で消えます(`notify.snapshot_keep_days` で変更できます)。履歴の記録は残ります。
 - 通知を使うと、**人が映った画像が、Discordのサーバーに送られます。** 自分だけが見られるチャンネルを使ってください。
 - 他人が映る場所には、カメラを向けないでください。人が映る映像を、業務などで使うときは、法律や、掲示などの手続きを、専門家に確認してください。
 

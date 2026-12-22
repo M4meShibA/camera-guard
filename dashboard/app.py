@@ -83,7 +83,7 @@ def render() -> None:
             if image_path.is_file():
                 st.image(str(image_path), caption=e["occurred_at"], use_container_width=True)
             else:
-                st.caption(f"{e['occurred_at']}(画像が見つかりません)")
+                st.caption(f"{e['occurred_at']}(画像は、保存期間が過ぎて消したか、見つかりません)")
 
 
 # 一定間隔で、この部分だけを再描画する

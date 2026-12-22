@@ -44,6 +44,7 @@ struct NotifyConfig {
     std::string discord_webhook_url;  // 秘密情報。ログに出さない
     int cooldown_seconds = 60;        // 通知の連発を防ぐ間隔
     std::string snapshot_dir = "snapshots";  // 侵入時の画像の保存先
+    int snapshot_keep_days = 30;      // 撮影からこの日数より古い画像を、自動で消す(0なら消さない)
 };
 
 struct StorageConfig {

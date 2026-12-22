@@ -28,7 +28,8 @@
   "notify": {
     "discord_webhook_url": "",
     "cooldown_seconds": 60,
-    "snapshot_dir": "snapshots"
+    "snapshot_dir": "snapshots",
+    "snapshot_keep_days": 30
   },
   "storage": {
     "db_path": "data/camera_guard.db"

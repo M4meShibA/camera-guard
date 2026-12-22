@@ -68,6 +68,9 @@ void validate(const Config& c) {
     if (c.notify.snapshot_dir.empty()) {
         throw std::runtime_error("notify.snapshot_dir が空です");
     }
+    if (c.notify.snapshot_keep_days < 0) {
+        throw std::runtime_error("notify.snapshot_keep_days は0以上にしてください(0なら消さない)");
+    }
     if (c.storage.db_path.empty()) {
         throw std::runtime_error("storage.db_path が空です");
     }
@@ -145,6 +148,7 @@ Config load_config(const std::string& path) {
             c.notify.discord_webhook_url = get_or<std::string>(n, "discord_webhook_url", "");
             c.notify.cooldown_seconds = get_or<int>(n, "cooldown_seconds", 60);
             c.notify.snapshot_dir = get_or<std::string>(n, "snapshot_dir", "snapshots");
+            c.notify.snapshot_keep_days = get_or<int>(n, "snapshot_keep_days", 30);
         }
         if (j.contains("storage")) {
             const json& st = j.at("storage");
