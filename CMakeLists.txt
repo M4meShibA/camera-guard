@@ -5,14 +5,19 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
+# OFFにすると、本体を作らず、テストだけを作る。時間のかかるOpenCVが要らない(GitHubの自動テストで使う)
+option(CAMERA_GUARD_BUILD_APP "本体(camera_guard)を作る" ON)
+
 # vcpkg(vcpkg.json)で入るライブラリ
-find_package(nlohmann_json CONFIG REQUIRED)
 find_package(spdlog CONFIG REQUIRED)
-find_package(OpenCV CONFIG REQUIRED)
-find_package(CURL CONFIG REQUIRED)
 find_package(unofficial-sqlite3 CONFIG REQUIRED)
 
 # ---- 本体 ----
+if(CAMERA_GUARD_BUILD_APP)
+find_package(nlohmann_json CONFIG REQUIRED)
+find_package(OpenCV CONFIG REQUIRED)
+find_package(CURL CONFIG REQUIRED)
+
 add_executable(camera_guard
     src/main.cpp
     src/common/config.cpp
@@ -43,6 +48,7 @@ target_link_libraries(camera_guard PRIVATE
     CURL::libcurl
     unofficial::sqlite3::sqlite3
 )
+endif()
 
 # ---- テスト(外部ライブラリなし。第11週で GoogleTest に切り替える予定) ----
 enable_testing()
@@ -86,7 +92,11 @@ target_include_directories(heartbeat_tests PRIVATE src)
 target_link_libraries(heartbeat_tests PRIVATE spdlog::spdlog)
 add_test(NAME heartbeat_tests COMMAND heartbeat_tests)
 
-foreach(target camera_guard zone_tests notifier_tests event_store_tests heartbeat_tests motion_tests tracker_tests monitor_tests health_tests snapshot_cleaner_tests)
+set(all_targets zone_tests notifier_tests event_store_tests heartbeat_tests motion_tests tracker_tests monitor_tests health_tests snapshot_cleaner_tests)
+if(CAMERA_GUARD_BUILD_APP)
+    list(APPEND all_targets camera_guard)
+endif()
+foreach(target ${all_targets})
     if(MSVC)
         # /utf-8: ソース内の日本語を正しく扱う
         target_compile_options(${target} PRIVATE /W4 /utf-8)

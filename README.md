@@ -1,5 +1,7 @@
 # camera-guard
 
+[![tests](https://github.com/M4meShibA/camera-guard/actions/workflows/tests.yml/badge.svg)](https://github.com/M4meShibA/camera-guard/actions/workflows/tests.yml)
+
 C++で作った、**監視カメラ向けの侵入検知システム**です。カメラの映像から人を検出し、指定したエリアに人がいたら、画像を保存して、Discordに通知します。
 
 「動くデモ」ではなく、**止まらずに動き続けること**を意識して作りました(自動再接続、固まったときの検出と再起動、長時間の連続稼働の測定)。
@@ -192,7 +194,7 @@ streamlit run dashboard/app.py
 
 ## テスト
 
-OpenCV・外部ライブラリなしで動く、簡単なテストがあります。
+OpenCVなしで動く、簡単なテストがあります。GitHubにプッシュするたびに、GitHub Actionsでも自動で動きます(本体のビルドと、カメラを使う確認は、含みません)。
 
 ```powershell
 build_cli\Release\zone_tests.exe          # 点が多角形の内側か、滞留時間の判定

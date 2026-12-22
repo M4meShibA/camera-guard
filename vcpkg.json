@@ -2,14 +2,22 @@
   "name": "camera-guard",
   "version": "0.9.0",
   "dependencies": [
-    "nlohmann-json",
     "spdlog",
-    "curl",
-    "sqlite3",
-    {
-      "name": "opencv4",
-      "default-features": false,
-      "features": ["jpeg", "png", "highgui", "win32ui", "dshow", "msmf", "dnn"]
+    "sqlite3"
+  ],
+  "default-features": ["app"],
+  "features": {
+    "app": {
+      "description": "camera_guard itself (tests do not need these)",
+      "dependencies": [
+        "nlohmann-json",
+        "curl",
+        {
+          "name": "opencv4",
+          "default-features": false,
+          "features": ["jpeg", "png", "highgui", "win32ui", "dshow", "msmf", "dnn"]
+        }
+      ]
     }
-  ]
+  }
 }

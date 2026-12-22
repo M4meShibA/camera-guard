@@ -1,0 +1,62 @@
+# プッシュやプルリクエストのたびに、テストを自動で動かす。
+# 本体(camera_guard)は、OpenCVのビルドに時間がかかるので作らない。カメラやDiscordも使わない。
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  cpp:
+    name: C++
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      VCPKG_DEFAULT_BINARY_CACHE: ${{ github.workspace }}\vcpkg_cache
+    steps:
+      - uses: actions/checkout@v7
+      - name: vcpkgのキャッシュ用フォルダを作る
+        run: New-Item -ItemType Directory -Force vcpkg_cache | Out-Null
+      - uses: actions/cache@v6
+        with:
+          path: vcpkg_cache
+          key: vcpkg-${{ runner.os }}-${{ hashFiles('vcpkg.json') }}-${{ github.run_id }}
+          restore-keys: vcpkg-${{ runner.os }}-${{ hashFiles('vcpkg.json') }}-
+      - name: 構成
+        run: >
+          cmake -B build_ci -S .
+          "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake"
+          -DVCPKG_TARGET_TRIPLET=x64-windows
+          -DVCPKG_MANIFEST_NO_DEFAULT_FEATURES=ON
+          -DCAMERA_GUARD_BUILD_APP=OFF
+      - name: ビルド
+        run: cmake --build build_ci --config Release --parallel
+      - name: テスト
+        run: ctest --test-dir build_ci -C Release --output-on-failure --no-tests=error
+
+  python:
+    name: Python
+    runs-on: windows-latest
+    timeout-minutes: 10
+    env:
+      PYTHONUTF8: "1"
+      MPLBACKEND: Agg
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: pip install -r tools/requirements.txt
+      - name: 管理画面のデータ読み取り
+        run: python dashboard/test_db.py
+      - name: 測定結果の集計・グラフ
+        run: python tools/test_plot.py
