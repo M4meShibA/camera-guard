@@ -26,6 +26,7 @@ add_executable(camera_guard
     src/common/heartbeat.cpp
     src/storage/event_store.cpp
     src/storage/snapshot_cleaner.cpp
+    src/capture/camera_list.cpp
     src/capture/reconnecting_capture.cpp
     src/detector/yolo_dnn_detector.cpp
     src/detector/detection_worker.cpp
@@ -83,6 +84,10 @@ add_executable(health_tests tests/health_test.cpp)
 target_include_directories(health_tests PRIVATE src)
 add_test(NAME health_tests COMMAND health_tests)
 
+add_executable(camera_source_tests tests/camera_source_test.cpp)
+target_include_directories(camera_source_tests PRIVATE src)
+add_test(NAME camera_source_tests COMMAND camera_source_tests)
+
 add_executable(motion_tests tests/motion_test.cpp src/detector/motion_analyzer.cpp)
 target_include_directories(motion_tests PRIVATE src)
 add_test(NAME motion_tests COMMAND motion_tests)
@@ -92,7 +97,7 @@ target_include_directories(heartbeat_tests PRIVATE src)
 target_link_libraries(heartbeat_tests PRIVATE spdlog::spdlog)
 add_test(NAME heartbeat_tests COMMAND heartbeat_tests)
 
-set(all_targets zone_tests notifier_tests event_store_tests heartbeat_tests motion_tests tracker_tests monitor_tests health_tests snapshot_cleaner_tests)
+set(all_targets zone_tests notifier_tests event_store_tests heartbeat_tests motion_tests tracker_tests monitor_tests health_tests camera_source_tests snapshot_cleaner_tests)
 if(CAMERA_GUARD_BUILD_APP)
     list(APPEND all_targets camera_guard)
 endif()

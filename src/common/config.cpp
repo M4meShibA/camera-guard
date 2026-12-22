@@ -21,6 +21,9 @@ void validate(const Config& c) {
     if (c.camera.source.empty()) {
         throw std::runtime_error("camera.source が空です");
     }
+    if (c.camera.source == "name:") {
+        throw std::runtime_error("camera.source の name: のあとに、カメラの名前を書いてください");
+    }
     if (c.camera.reconnect_interval_ms <= 0) {
         throw std::runtime_error("camera.reconnect_interval_ms は1以上にしてください");
     }

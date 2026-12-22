@@ -1,24 +1,18 @@
 #include "capture/reconnecting_capture.hpp"
 
-#include <algorithm>
-#include <cctype>
 #include <chrono>
 #include <utility>
+#include <vector>
 
 #include <opencv2/imgproc.hpp>
 #include <spdlog/spdlog.h>
 
+#include "capture/camera_list.hpp"
+#include "capture/camera_source.hpp"
 #include "common/health.hpp"
 
 namespace cg {
 namespace {
-
-// "0" や "1" のような数字だけの文字列は、カメラ番号として扱う
-bool is_camera_index(const std::string& s) {
-    return !s.empty() && std::all_of(s.begin(), s.end(), [](unsigned char c) {
-               return std::isdigit(c) != 0;
-           });
-}
 
 std::int64_t steady_ms() {
     return std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -83,6 +77,18 @@ bool ReconnectingCapture::open(cv::VideoCapture& cap) const {
 #else
         return cap.open(index);
 #endif
+    }
+    const std::string name = camera_name(source_);
+    if (!name.empty()) {
+        // 番号は、カメラをつなぎ直すと変わることがあるので、開くたびに名前から探す。
+        // スマホをカメラにするアプリ(Camo)は、DirectShowだと真っ黒になったので、Media Foundationで開く
+        const std::vector<std::string> cameras = list_cameras();
+        const int index = find_camera(cameras, name);
+        if (index >= 0) return cap.open(index, cv::CAP_MSMF);
+        std::string found;
+        for (const std::string& camera : cameras) found += (found.empty() ? "" : ", ") + camera;
+        spdlog::warn("カメラ「{}」が見つかりません。見つかったカメラ: {}", name, found.empty() ? "なし" : found);
+        return false;
     }
     return cap.open(source_);  // 動画ファイル、またはRTSPのURL
 }
