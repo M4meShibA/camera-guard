@@ -3,10 +3,10 @@
 C++の本体が書いたイベント履歴(SQLite)を読んで、表と侵入時の画像を表示する。
 
 起動(プロジェクトの一番上のフォルダで):
-    streamlit run dashboard/app.py --server.address localhost
+    streamlit run dashboard/app.py
 
---server.address localhost を付けると、このPCの中だけで見られる(同じネットワークの他の人には見えない)。
-侵入時の画像には人が映るので、必ず付けること。
+.streamlit/config.toml の設定で、このPCの中だけで見られる(同じネットワークの他の人には見えない)。
+別のフォルダから起動するなどして、その設定が効いていないときは、何も表示せずに止まる。
 """
 from pathlib import Path
 
@@ -16,6 +16,14 @@ import streamlit as st
 import db
 
 st.set_page_config(page_title="camera-guard", page_icon="📷", layout="wide")
+
+# ---- 公開範囲の確認 ----
+# 侵入時の画像には人が映るので、他のPCから見られる状態なら、何も表示しない
+if st.get_option("server.address") not in ("localhost", "127.0.0.1", "::1"):
+    st.error("この画面が、同じネットワークの他の人から見られる状態なので、表示を止めました。"
+             "いったん終了して、プロジェクトの一番上のフォルダで起動し直してください: "
+             "streamlit run dashboard/app.py")
+    st.stop()
 
 # ---- 側面の設定 ----
 default_project = Path(__file__).resolve().parent.parent

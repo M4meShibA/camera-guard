@@ -109,10 +109,10 @@ build_cli\Release\camera_guard.exe
 python -m venv .venv
 .venv\Scripts\activate
 pip install -r dashboard\requirements.txt
-streamlit run dashboard/app.py --server.address localhost
+streamlit run dashboard/app.py
 ```
 
-**`--server.address localhost` を必ず付けてください。** 付けないと、同じネットワークの他の人から、侵入時の画像(人が映ります)が見られる可能性があります。
+`.streamlit/config.toml` の設定で、**このPCの中だけ**で見られます。侵入時の画像には人が映るので、この設定は変えないでください。別のフォルダから起動するなどして設定が効いていないときは、画面は何も表示せずに止まります。
 
 ## 設定ファイル(`config/config.json`)
 

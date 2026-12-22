@@ -1,0 +1,7 @@
+# 管理画面を、このPCの中だけで見られるようにする。
+# 侵入時の画像(人が映る)を、同じネットワークの他の人に見せないため、変えないこと。
+[server]
+address = "localhost"
+
+[browser]
+gatherUsageStats = false
