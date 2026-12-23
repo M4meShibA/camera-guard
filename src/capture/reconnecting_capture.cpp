@@ -27,6 +27,9 @@ double bright_ratio(const cv::Mat& frame) {
     return bright_pixel_ratio(small.data, small.total());
 }
 
+// 動画を先頭に戻す前の、映像のない時間。前の周の人と、次の周の人を、続けて数えないため
+constexpr int kVideoRestartMs = 2000;
+
 }  // namespace
 
 ReconnectingCapture::ReconnectingCapture(std::string source, int reconnect_interval_ms)
@@ -90,12 +93,15 @@ bool ReconnectingCapture::open(cv::VideoCapture& cap) const {
         spdlog::warn("カメラ「{}」が見つかりません。見つかったカメラ: {}", name, found.empty() ? "なし" : found);
         return false;
     }
-    return cap.open(source_);  // 動画ファイル、またはRTSPのURL
+    return cap.open(source_);  // 動画ファイル
 }
 
 void ReconnectingCapture::run() {
     cv::VideoCapture cap;
     DarkMonitor dark;
+    const bool is_video = is_video_file(source_);
+    FramePacer pacer(0.0);
+    bool has_read = false;  // 開いてから、1枚でも読めたか
 
     while (!stop_) {
         touch();
@@ -113,6 +119,8 @@ void ReconnectingCapture::run() {
                 continue;
             }
             touch();
+            has_read = false;
+            if (is_video) pacer = FramePacer(cap.get(cv::CAP_PROP_FPS));
             connected_ = true;
             spdlog::info("映像入力に接続しました");
         }
@@ -126,7 +134,21 @@ void ReconnectingCapture::run() {
             spdlog::warn("映像の読み取りで例外が発生しました: {}", e.what());
         }
 
-        // 3. 読めなかったら「切断」とみなして、閉じて再接続へ
+        // 3. 動画ファイルを途中まで読めていたなら、最後まで再生したとみなして、先頭から繰り返す(切断ではない)
+        if (!ok && is_video && has_read) {
+            dark.reset();
+            dark_seconds_ = 0.0;
+            cap.release();
+            {
+                std::lock_guard<std::mutex> lock(frame_mutex_);
+                latest_.release();
+            }
+            spdlog::info("動画を最後まで再生しました。先頭から繰り返します");
+            if (wait_or_stop(kVideoRestartMs)) break;
+            continue;
+        }
+
+        // 読めなかったら「切断」とみなして、閉じて再接続へ
         if (!ok) {
             connected_ = false;
             dark.reset();
@@ -143,11 +165,14 @@ void ReconnectingCapture::run() {
             continue;
         }
 
+        has_read = true;
+
         // 4. 真っ黒な映像が続いたら、カメラの不調かもしれないので、開き直す(黒い時間は、数え続ける)
+        //    動画ファイルは、開き直すと先頭に戻ってしまうので、そのまま続ける
         const double now = static_cast<double>(steady_ms()) / 1000.0;
         dark.update(bright_ratio(frame), now);
         dark_seconds_ = dark.dark_seconds(now);
-        if (dark.should_reopen(now)) {
+        if (!is_video && dark.should_reopen(now)) {
             spdlog::warn("真っ黒な映像が{:.0f}秒続いています。カメラを開き直します", dark.dark_seconds(now));
             connected_ = false;
             cap.release();
@@ -161,6 +186,12 @@ void ReconnectingCapture::run() {
             std::lock_guard<std::mutex> lock(frame_mutex_);
             latest_ = std::move(frame);
             ++frame_id_;
+        }
+
+        // 6. 動画ファイルは、元の速さになるように待つ(カメラは、次の映像が来るまで read が待つ)
+        if (is_video) {
+            const int wait = static_cast<int>(pacer.wait_ms(static_cast<double>(steady_ms())));
+            if (wait > 0 && wait_or_stop(wait)) break;
         }
     }
 

@@ -10,7 +10,7 @@ struct Point {
 };
 
 struct CameraConfig {
-    std::string source;                // カメラ番号("0")、カメラの名前("name:Camo")、動画ファイルのパス、RTSPのURLなど
+    std::string source;                // カメラ番号("0")、カメラの名前("name:Camo")、動画ファイルのパス(RTSPのURLは、未対応)
     int reconnect_interval_ms = 3000;  // 切れたとき、再接続を試す間隔
 };
 

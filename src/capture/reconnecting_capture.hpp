@@ -12,7 +12,8 @@
 namespace cg {
 
 // 映像を別スレッドで取り込み続け、切れたら自動で再接続するクラス。
-// source: "0"(カメラ番号), "name:Camo"(カメラの名前), 動画ファイルのパス, rtsp://... のURL
+// source: "0"(カメラ番号), "name:Camo"(カメラの名前), 動画ファイルのパス(RTSPのURLは、未対応)
+// 動画ファイルは、元の速さで読み、最後まで行ったら、先頭から繰り返す(カメラの切断とは、区別する)
 class ReconnectingCapture {
 public:
     ReconnectingCapture(std::string source, int reconnect_interval_ms);
