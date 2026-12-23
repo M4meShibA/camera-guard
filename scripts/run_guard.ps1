@@ -10,13 +10,13 @@ camera_guard.exe を見守って、落ちたら自動で起動し直す(見守�
     その他: クラッシュなど。待ってから、起動し直す(続けて落ちるときは、待ち時間を2倍ずつ増やす。最大120秒)
 
 固まったとき(落ちずに、動かなくなったとき)も検出する:
-    本体は、data\heartbeat.txt に「生きています」の合図を書き続ける。
+    本体は、設定の watchdog.heartbeat_path(既定: data\heartbeat.txt)に「生きています」の合図を書き続ける。
     その更新が StaleSeconds 秒止まったら、固まったと判断して、強制終了し、起動し直す。
 #>
 param(
     [string]$Exe = "build_cli\Release\camera_guard.exe",
     [string]$Config = "config\config.json",
-    [string]$Heartbeat = "data\heartbeat.txt",
+    [string]$Heartbeat = "",   # 合図のファイル。空なら、設定ファイルの watchdog.heartbeat_path を使う
     [int]$StaleSeconds = 60,   # 合図がこの秒数、止まったら「固まった」とみなす
     [int]$GraceSeconds = 30    # 起動してから、この秒数は、合図がなくても待つ(モデルの読み込み時間)
 )
@@ -34,8 +34,20 @@ function Write-Log([string]$message) {
     Add-Content -Path $logFile -Value $line -Encoding UTF8
 }
 
+# 本体が合図を書く場所を返す(本体と同じ設定ファイルを読む)
+function Get-HeartbeatPath {
+    $path = $Heartbeat
+    if (-not $path) {
+        try {
+            $json = Get-Content -Path ([IO.Path]::Combine($root, $Config)) -Raw -Encoding UTF8 | ConvertFrom-Json
+            $path = [string]$json.watchdog.heartbeat_path
+        } catch { }   # 設定ファイルの問題は、本体が起動に失敗して知らせる
+    }
+    if (-not $path) { $path = "data\heartbeat.txt" }   # 本体の既定値と同じ
+    return [IO.Path]::Combine($root, $path)            # 絶対パスなら、そのまま使う
+}
+
 $exePath = Join-Path $root $Exe
-$heartbeatPath = Join-Path $root $Heartbeat
 if (-not (Test-Path $exePath)) {
     Write-Log "実行ファイルが見つかりません: $exePath"
     exit 1
@@ -49,6 +61,7 @@ Write-Log "見守りを始めます(止めるには、camera_guardの画面で q
 while ($true) {
     $started = Get-Date
     Write-Log "camera_guard を起動します"
+    $heartbeatPath = Get-HeartbeatPath   # 本体は起動のたびに設定を読むので、ここでも読み直す
     $quotedConfig = '"' + $Config + '"'
     $proc = Start-Process -FilePath $exePath -ArgumentList $quotedConfig -WorkingDirectory $root -PassThru -NoNewWindow
     $null = $proc.Handle   # 終了コードを、あとで読めるようにする(PowerShellの決まり)

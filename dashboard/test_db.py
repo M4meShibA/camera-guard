@@ -1,4 +1,6 @@
 """db.py のテスト。 実行: python dashboard/test_db.py  (Streamlit不要)"""
+import json
+import os
 import sqlite3
 import sys
 import tempfile
@@ -68,6 +70,30 @@ with tempfile.TemporaryDirectory() as tmp:
         conn.commit()
         conn.close()
         check(db.camera_status(path) == expected, f"after {kind} -> {expected}")
+
+        # 停止の記録がないまま合図が止まったら、「応答なし」。正常に停止したあとは「停止」のまま
+        check(db.camera_status(path, alive=False) == ("stopped" if kind == "stopped" else "no_response"),
+              f"after {kind}, heartbeat stopped")
+
+    # 生存の合図: 新しければ生きている。古い・ファイルがないときは、生きていない
+    beat = Path(tmp) / "beat.txt"
+    check(not db.is_alive(beat), "missing heartbeat")
+    beat.write_text("1")
+    os.utime(beat, (1000, 1000))
+    check(db.is_alive(beat, now=1059), "fresh heartbeat")
+    check(not db.is_alive(beat, now=1060), "stale heartbeat")
+
+    # 合図の場所: 設定に従う。設定がない・壊れているときは、既定の場所
+    root = Path(tmp)
+    default = root / "data" / "heartbeat.txt"
+    check(db.heartbeat_path(root) == default, "no config -> default")
+    (root / "config").mkdir()
+    config = root / "config" / "config.json"
+    for text, expected in (("{broken", default), ("{}", default), ("[]", default),
+                           (json.dumps({"watchdog": {"heartbeat_path": "run/beat.txt"}}), root / "run" / "beat.txt"),
+                           (json.dumps({"watchdog": {"heartbeat_path": str(beat)}}), beat)):
+        config.write_text(text, encoding="utf-8")
+        check(db.heartbeat_path(root) == expected, f"heartbeat path: {text}")
 
     # 読み取り専用であること: 書き込もうとすると失敗する
     conn = db._connect(path)

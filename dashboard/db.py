@@ -3,7 +3,9 @@
 書き込みは、C++の本体(src/storage/event_store.cpp)だけが行う。
 ここは、その表を読んで、管理画面(app.py)に渡す部分。Streamlitに依存しないので、単体でテストできる。
 """
+import json
 import sqlite3
+import time
 from datetime import datetime
 from pathlib import Path
 from typing import Optional
@@ -19,6 +21,28 @@ KIND_LABELS = {
     "detector_failed": "AIの検出が故障",
     "detector_restored": "AIの検出が復帰",
 }
+
+HEARTBEAT_STALE_SECONDS = 60  # 合図がこの秒数止まったら、本体は動いていないとみなす(run_guard.ps1 と同じ)
+
+
+def heartbeat_path(project_dir: Path) -> Path:
+    """本体が「生きています」の合図を書くファイル。設定がなければ、本体の既定値と同じ場所。"""
+    value = None
+    try:
+        config = json.loads((project_dir / "config" / "config.json").read_text(encoding="utf-8-sig"))
+        value = config["watchdog"]["heartbeat_path"]
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    return project_dir / (value if isinstance(value, str) and value else "data/heartbeat.txt")
+
+
+def is_alive(heartbeat: Path, now: Optional[float] = None) -> bool:
+    """合図が、最近更新されていれば True。"""
+    try:
+        age = (time.time() if now is None else now) - heartbeat.stat().st_mtime
+    except OSError:
+        return False
+    return age < HEARTBEAT_STALE_SECONDS
 
 
 def _connect(db_path: str) -> Optional[sqlite3.Connection]:
@@ -74,8 +98,9 @@ def count_today(db_path: str, kind: str = "intrusion", now: Optional[datetime] =
     return count_events(db_path, kind, since)
 
 
-def camera_status(db_path: str) -> str:
-    """直近のカメラの状態: 'ok' / 'lost'(切断中) / 'stopped'(本体が停止) / 'unknown'(まだ接続の記録がない)。
+def camera_status(db_path: str, alive: bool = True) -> str:
+    """直近のカメラの状態: 'ok' / 'lost'(切断中) / 'stopped'(本体が停止) / 'unknown'(まだ接続の記録がない)
+    / 'no_response'(停止の記録がないのに、生存の合図が止まっている)。
 
     'started' は、本体が起動しただけで、カメラにつながったとは限らないので、'ok' にしない。
     """
@@ -91,5 +116,8 @@ def camera_status(db_path: str) -> str:
         conn.close()
     if row is None:
         return "unknown"
+    # クラッシュや強制終了では 'stopped' が記録されないので、最後の記録だけを信じない
+    if not alive and row["kind"] != "stopped":
+        return "no_response"
     return {"camera_connected": "ok", "camera_restored": "ok",
             "camera_lost": "lost", "stopped": "stopped"}.get(row["kind"], "unknown")

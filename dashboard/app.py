@@ -46,11 +46,14 @@ def render() -> None:
         return
 
     # ---- 上の数字 ----
-    status = db.camera_status(db_path)
+    status = db.camera_status(db_path, db.is_alive(db.heartbeat_path(project_dir)))
     col1, col2, col3 = st.columns(3)
     col1.metric("今日の侵入", db.count_today(db_path, "intrusion"))
     col2.metric("これまでの侵入", db.count_events(db_path, "intrusion"))
-    col3.metric("カメラ", {"ok": "つながっている", "lost": "映像なし", "stopped": "本体が停止中", "unknown": "未接続・不明"}[status])
+    col3.metric("カメラ", {"ok": "つながっている", "lost": "映像なし", "stopped": "本体が停止中",
+                          "no_response": "本体が応答なし", "unknown": "未接続・不明"}[status])
+    if status == "no_response":
+        st.error("本体からの合図が止まっています。監視できていません(クラッシュ、強制終了、固まったなど)。")
 
     # ---- 履歴の表 ----
     events = db.fetch_events(db_path, int(limit), None if kind_choice == "すべて" else kind_choice)
