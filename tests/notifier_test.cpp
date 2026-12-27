@@ -3,9 +3,13 @@
 #include <cstdio>
 #include <functional>
 #include <memory>
+#include <mutex>
+#include <string>
 #include <thread>
+#include <vector>
 
 #include "notifier/cooldown.hpp"
+#include "notifier/intrusion_notice.hpp"
 #include "notifier/notification_worker.hpp"
 
 // 外部ライブラリなしの簡単なテスト(第11週で GoogleTest に切り替える予定)
@@ -108,12 +112,54 @@ static void test_stop_does_not_hang() {
     w.stop();  // 2回呼んでも安全
 }
 
+// 届いた通知を、すべて覚えておく、偽の送信先
+class RecordingNotifier : public cg::INotifier {
+public:
+    RecordingNotifier(std::vector<cg::Notification>& sent, std::mutex& mutex) : sent_(sent), mutex_(mutex) {}
+    bool send(const cg::Notification& n, std::string&) override {
+        std::lock_guard<std::mutex> lock(mutex_);
+        sent_.push_back(n);
+        return true;
+    }
+
+private:
+    std::vector<cg::Notification>& sent_;
+    std::mutex& mutex_;
+};
+
+// 画像を保存できなくても(ディスクがいっぱいなど)、侵入は、文字だけで通知する
+static void test_intrusion_is_notified_without_image() {
+    std::vector<cg::Notification> sent;
+    std::mutex mutex;
+    cg::NotificationWorker w(std::make_unique<RecordingNotifier>(sent, mutex), {10, 10});
+    cg::Cooldown cooldown(60.0);
+    w.start();
+    CHECK(cg::notify_intrusion(&w, cooldown, 0.0, "2026-01-01 00:00:00", 1, ""));
+    CHECK(!cg::notify_intrusion(&w, cooldown, 30.0, "2026-01-01 00:00:30", 1, "a.jpg"));  // 連発防止
+    CHECK(cg::notify_intrusion(&w, cooldown, 60.0, "2026-01-01 00:01:00", 2, "b.jpg"));
+    CHECK(wait_until([&] { return w.sent_count() == 2; }));
+    w.stop();
+
+    CHECK(sent.size() == 2);
+    if (sent.size() == 2) {
+        CHECK(sent[0].image_path.empty());
+        CHECK(sent[0].message.find("画像は保存できませんでした") != std::string::npos);
+        CHECK(sent[1].image_path == "b.jpg");
+        CHECK(sent[1].message.find("画像は保存できませんでした") == std::string::npos);
+    }
+
+    cg::Cooldown unused(60.0);
+    CHECK(!cg::notify_intrusion(nullptr, unused, 0.0, "", 1, ""));  // 通知が無効
+    CHECK(unused.try_acquire(0.0));                                 // 連発防止の時間も、使わない
+}
+
 int main() {
     test_cooldown();
     test_worker_sends();
     test_worker_retries_then_succeeds();
     test_worker_gives_up();
     test_stop_does_not_hang();
+    test_intrusion_is_notified_without_image();
     if (g_failed == 0) std::printf("ALL TESTS PASSED\n");
     return g_failed == 0 ? 0 : 1;
 }
