@@ -58,7 +58,7 @@ bool DiscordNotifier::send(const Notification& notification, std::string& error)
     curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 5L);
     curl_easy_setopt(curl, CURLOPT_TIMEOUT, 20L);
     curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, &discard_response);
-    curl_easy_setopt(curl, CURLOPT_USERAGENT, "camera-guard/0.7");
+    curl_easy_setopt(curl, CURLOPT_USERAGENT, "camera-guard/1.0.0");
 
     const CURLcode res = curl_easy_perform(curl);
     long http_code = 0;
