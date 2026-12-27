@@ -1,5 +1,6 @@
 #include "notifier/discord_notifier.hpp"
 
+#include <cstddef>
 #include <utility>
 
 #include <curl/curl.h>
@@ -16,6 +17,9 @@ void ensure_curl_initialized() {
     };
     static const CurlGlobal instance;
 }
+
+// Discordの返信を捨てる。何も指定しないと、libcurlが、画像のURLを含む返信を画面に出してしまう
+std::size_t discard_response(char*, std::size_t size, std::size_t count, void*) { return size * count; }
 
 }  // namespace
 
@@ -53,6 +57,7 @@ bool DiscordNotifier::send(const Notification& notification, std::string& error)
     curl_easy_setopt(curl, CURLOPT_MIMEPOST, mime);
     curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 5L);
     curl_easy_setopt(curl, CURLOPT_TIMEOUT, 20L);
+    curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, &discard_response);
     curl_easy_setopt(curl, CURLOPT_USERAGENT, "camera-guard/0.7");
 
     const CURLcode res = curl_easy_perform(curl);
