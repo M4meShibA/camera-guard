@@ -39,6 +39,7 @@
 #include "detector/yolo_dnn_detector.hpp"
 #include "notifier/cooldown.hpp"
 #include "notifier/discord_notifier.hpp"
+#include "notifier/intrusion_notice.hpp"
 #include "notifier/notification_worker.hpp"
 #include "notifier/snapshot.hpp"
 #include "storage/event_store.hpp"
@@ -441,22 +442,12 @@ int main(int argc, char** argv) {
             snapshot_pending = false;
             const std::time_t wall_time = std::time(nullptr);
             const std::string path = cg::save_snapshot(view, cfg.notify.snapshot_dir, wall_time);
-            bool notified = false;
-            if (!path.empty()) {
-                spdlog::info("侵入時の画像を保存しました: {}", path);
-                // 画像は毎回保存するが、通知は、連発防止の時間が空いているときだけ
-                if (notifier_worker && cooldown.try_acquire(now_sec)) {
-                    cg::Notification n;
-                    n.message = "【侵入検知】エリア内に人を検知しました\n時刻: " +
-                                cg::format_time(wall_time, "%Y-%m-%d %H:%M:%S") +
-                                "\nエリア内の人数: " + std::to_string(pending_people) + "人";
-                    n.image_path = path;
-                    notifier_worker->enqueue(std::move(n));
-                    notified = true;
-                } else if (notifier_worker) {
-                    spdlog::info("連発防止のため、通知は送りません");
-                }
-            }
+            if (!path.empty()) spdlog::info("侵入時の画像を保存しました: {}", path);
+            // 画像は毎回保存するが、通知は、連発防止の時間が空いているときだけ。画像を保存できなくても、通知はする
+            const bool notified =
+                cg::notify_intrusion(notifier_worker.get(), cooldown, now_sec,
+                                     cg::format_time(wall_time, "%Y-%m-%d %H:%M:%S"), pending_people, path);
+            if (notifier_worker && !notified) spdlog::info("連発防止のため、通知は送りません");
             cg::Event event;
             event.kind = "intrusion";
             event.dwell_seconds = pending_dwell;

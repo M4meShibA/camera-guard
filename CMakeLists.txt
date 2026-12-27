@@ -88,6 +88,12 @@ add_executable(camera_source_tests tests/camera_source_test.cpp)
 target_include_directories(camera_source_tests PRIVATE src)
 add_test(NAME camera_source_tests COMMAND camera_source_tests)
 
+# 映像取得のテスト。本物のOpenCVの代わりに、偽物(tests/fake_opencv)を使う
+add_executable(capture_tests tests/capture_test.cpp src/capture/reconnecting_capture.cpp)
+target_include_directories(capture_tests BEFORE PRIVATE tests/fake_opencv src)
+target_link_libraries(capture_tests PRIVATE spdlog::spdlog)
+add_test(NAME capture_tests COMMAND capture_tests)
+
 add_executable(motion_tests tests/motion_test.cpp src/detector/motion_analyzer.cpp)
 target_include_directories(motion_tests PRIVATE src)
 add_test(NAME motion_tests COMMAND motion_tests)
@@ -97,7 +103,7 @@ target_include_directories(heartbeat_tests PRIVATE src)
 target_link_libraries(heartbeat_tests PRIVATE spdlog::spdlog)
 add_test(NAME heartbeat_tests COMMAND heartbeat_tests)
 
-set(all_targets zone_tests notifier_tests event_store_tests heartbeat_tests motion_tests tracker_tests monitor_tests health_tests camera_source_tests snapshot_cleaner_tests)
+set(all_targets zone_tests notifier_tests event_store_tests heartbeat_tests motion_tests tracker_tests monitor_tests health_tests camera_source_tests capture_tests snapshot_cleaner_tests)
 if(CAMERA_GUARD_BUILD_APP)
     list(APPEND all_targets camera_guard)
 endif()
