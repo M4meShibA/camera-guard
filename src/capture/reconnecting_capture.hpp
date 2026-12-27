@@ -29,6 +29,7 @@ public:
     // 最新のフレームを out にコピーする。映像がまだない・切断中なら false。
     bool get_latest(cv::Mat& out, std::uint64_t& frame_id) const;
 
+    // 開いたあと、映像が1枚でも届いていれば true
     bool connected() const { return connected_.load(); }
     // 取得スレッドが、最後に進んでからの秒数。カメラの読み取りが戻ってこないと、増え続ける
     double idle_seconds() const;

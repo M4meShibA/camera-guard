@@ -121,8 +121,6 @@ void ReconnectingCapture::run() {
             touch();
             has_read = false;
             if (is_video) pacer = FramePacer(cap.get(cv::CAP_PROP_FPS));
-            connected_ = true;
-            spdlog::info("映像入力に接続しました");
         }
 
         // 2. 1フレーム読む
@@ -187,6 +185,9 @@ void ReconnectingCapture::run() {
             latest_ = std::move(frame);
             ++frame_id_;
         }
+        // 開けただけでは「つながった」としない。開けるのに映像が来ないカメラで、
+        // 再接続のたびに異常の時間が数え直しになり、通知されなくなるため
+        if (!connected_.exchange(true)) spdlog::info("映像入力に接続しました");
 
         // 6. 動画ファイルは、元の速さになるように待つ(カメラは、次の映像が来るまで read が待つ)
         if (is_video) {
